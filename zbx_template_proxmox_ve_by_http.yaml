@@ -1290,6 +1290,34 @@ zabbix_export:
                   value: '{#STORAGE.NAME}'
                 - tag: node
                   value: '{#NODE.NAME}'
+            - uuid: 33d5d0c9b1c74e0dab3aca577cb842d5
+              name: 'Storage [{#NODE.NAME}/{#STORAGE.NAME}]: Available'
+              type: DEPENDENT
+              key: 'proxmox.node.free[{#NODE.NAME},{#STORAGE.NAME}]'
+              delay: '0'
+              units: B
+              description: 'Available storage space in bytes (size minus used).'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.data[?(@.id == "storage/{#NODE.NAME}/{#STORAGE.NAME}")].first()'
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var s = JSON.parse(value);
+                      return Math.max((s.maxdisk || 0) - (s.disk || 0), 0);
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 10m
+              master_item:
+                key: proxmox.cluster.resources
+              tags:
+                - tag: component
+                  value: storage
+                - tag: name
+                  value: '{#STORAGE.NAME}'
+                - tag: node
+                  value: '{#NODE.NAME}'
             - uuid: ced02242ff46454f9c49f3d44bf0de9a
               name: 'Storage [{#NODE.NAME}/{#STORAGE.NAME}]: Size'
               type: DEPENDENT
