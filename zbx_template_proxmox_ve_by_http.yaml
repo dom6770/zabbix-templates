@@ -1802,6 +1802,38 @@ zabbix_export:
                   value: '{#STORAGE.NAME}'
                 - tag: node
                   value: '{#NODE.NAME}'
+            - uuid: d02b279c43174769ae2236d2c847287c
+              name: 'Storage [{#NODE.NAME}/{#STORAGE.NAME}]: Used, in %'
+              type: DEPENDENT
+              key: 'proxmox.node.pused[{#NODE.NAME},{#STORAGE.NAME}]'
+              delay: '0'
+              value_type: FLOAT
+              units: '%'
+              description: 'Used storage space in percent.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.data[?(@.id == "storage/{#NODE.NAME}/{#STORAGE.NAME}")].first()'
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var s = JSON.parse(value);
+                      if (!s.maxdisk) {
+                      	return 0;
+                      }
+                      return (s.disk / s.maxdisk * 100).toFixed(2);
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 10m
+              master_item:
+                key: proxmox.cluster.resources
+              tags:
+                - tag: component
+                  value: storage
+                - tag: name
+                  value: '{#STORAGE.NAME}'
+                - tag: node
+                  value: '{#NODE.NAME}'
             - uuid: ced02242ff46454f9c49f3d44bf0de9a
               name: 'Storage [{#NODE.NAME}/{#STORAGE.NAME}]: Size'
               type: DEPENDENT
