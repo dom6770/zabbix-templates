@@ -1718,7 +1718,7 @@ zabbix_export:
           value: .+
           description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
         - macro: '{$VFS.FS.FSNAME.NOT_MATCHES}'
-          value: ^(/dev|/sys|/run|/proc|.+/shm$)
+          value: '^(/dev|/sys|/run|/proc|.+/shm$|.*/subvol-[0-9]+-disk-[0-9]+$)'
           description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
         - macro: '{$VFS.FS.FSTYPE.MATCHES}'
           value: ^(btrfs|ext2|ext3|ext4|reiser|xfs|ffs|ufs|jfs|jfs2|vxfs|hfs|apfs|refs|ntfs|fat32|zfs)$
