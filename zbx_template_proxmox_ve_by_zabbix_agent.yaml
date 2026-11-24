@@ -1,0 +1,2318 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 78bdbf7a97234b5db54d854709f0afdf
+      name: 'Templates/Operating systems'
+  templates:
+    - uuid: 8e37d4a6c93c4728a2690a5df75f595c
+      template: 'Proxmox VE by Zabbix agent'
+      name: 'Proxmox VE by Zabbix agent'
+      description: |
+        Proxmox VE host template, based on the official 'Proxmox VE by Zabbix agent' template (7.0-3). Requires Zabbix agent 7.0 or newer.
+        
+        Changes compared to the official template:
+        - Swap fill-level trigger disabled by default ({$SWAP.PFREE.MIN.WARN}=0). On hypervisors, swap filled with cold pages is normal.
+        - Added swap-in/swap-out rate items (system.swap.in/out[,pages]) with sustained swap-in triggers.
+        - Added memory pressure (PSI) items from /proc/pressure/memory with triggers.
+        - Added graphs: 'PVE: Swap activity', 'PVE: Memory pressure (PSI)'.
+      groups:
+        - name: 'Templates/Operating systems'
+      items:
+        - uuid: c7db6804a7a9474699c9e4ca0bf4c777
+          name: 'Host name of Zabbix agent running'
+          key: agent.hostname
+          delay: 1h
+          value_type: CHAR
+          trends: '0'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: system
+        - uuid: 7cf76613f7d54bd39af7a84464b5e4bf
+          name: 'Zabbix agent ping'
+          key: agent.ping
+          description: 'The agent always returns "1" for this item. May be used in combination with `nodata()` for the availability check.'
+          valuemap:
+            name: 'Zabbix agent ping status'
+          tags:
+            - tag: component
+              value: system
+        - uuid: 465fa09da62b4095bdf5d80bf70f5b5f
+          name: 'Version of Zabbix agent running'
+          key: agent.version
+          delay: 1h
+          value_type: CHAR
+          trends: '0'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: application
+        - uuid: 8879188b0c4745428b9f10dec2b12f7c
+          name: 'Maximum number of open file descriptors'
+          key: kernel.maxfiles
+          delay: 1h
+          description: 'May be increased by using the `sysctl` utility or modifying the file `/etc/sysctl.conf`.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: f6977cee3f064382a230ed1974d6dd05
+              expression: 'last(/Proxmox VE by Zabbix agent/kernel.maxfiles)<{$KERNEL.MAXFILES.MIN}'
+              name: 'PVE: Configured max number of open filedescriptors is too low'
+              event_name: 'PVE: Configured max number of open filedescriptors is too low (< {$KERNEL.MAXFILES.MIN})'
+              priority: INFO
+              tags:
+                - tag: scope
+                  value: performance
+        - uuid: 10a00b33c47d48f69bee8d4951e2da48
+          name: 'Maximum number of processes'
+          key: kernel.maxproc
+          delay: 1h
+          description: 'May be increased by using the `sysctl` utility or modifying the file `/etc/sysctl.conf`.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: 1d63fa01291f4a3ea96e31ec6f685f88
+              expression: 'last(/Proxmox VE by Zabbix agent/kernel.maxproc)<{$KERNEL.MAXPROC.MIN}'
+              name: 'PVE: Configured max number of processes is too low'
+              event_name: 'PVE: Configured max number of processes is too low (< {$KERNEL.MAXPROC.MIN})'
+              priority: INFO
+              dependencies:
+                - name: 'PVE: Getting closer to process limit'
+                  expression: 'last(/Proxmox VE by Zabbix agent/proc.num)/last(/Proxmox VE by Zabbix agent/kernel.maxproc)*100>80'
+              tags:
+                - tag: scope
+                  value: performance
+        - uuid: ddb48b6168e24119ae49c6dd7ee91982
+          name: 'Number of processes'
+          key: proc.num
+          tags:
+            - tag: component
+              value: system
+        - uuid: d8d08e497cc44cd3a7105540257431f5
+          name: 'Number of running processes'
+          key: 'proc.num[,,run]'
+          tags:
+            - tag: component
+              value: system
+        - uuid: 4fbb2a92006d44a2ad59906bf49a6e91
+          name: 'System boot time'
+          key: system.boottime
+          delay: 15m
+          units: unixtime
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          tags:
+            - tag: component
+              value: system
+        - uuid: 672b552f2b3248969c4afb8f1ead7f2e
+          name: 'Interrupts per second'
+          key: system.cpu.intr
+          value_type: FLOAT
+          description: 'Number of interrupts processed.'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: ac4b6594ce464c7683a5f32b3ae376e1
+          name: 'Load average (1m avg)'
+          key: 'system.cpu.load[all,avg1]'
+          value_type: FLOAT
+          description: 'Calculated as the system CPU load divided by the number of CPU cores.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 4f431e3d4d874098a21b2479b06d2eac
+          name: 'Load average (5m avg)'
+          key: 'system.cpu.load[all,avg5]'
+          value_type: FLOAT
+          description: 'Calculated as the system CPU load divided by the number of CPU cores.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 8c436c33b4504f70bfcec99f376dddd0
+          name: 'Load average (15m avg)'
+          key: 'system.cpu.load[all,avg15]'
+          value_type: FLOAT
+          description: 'Calculated as the system CPU load divided by the number of CPU cores.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 3a8dc5e8702c494088ce1a6817a03ebd
+          name: 'Number of CPUs'
+          key: system.cpu.num
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 80badfa4f8b94fb29dd36ab8e4172884
+          name: 'Context switches per second'
+          key: system.cpu.switches
+          value_type: FLOAT
+          description: 'The combined rate at which all processors on the computer are switched from one thread to another.'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 2f459f32dff84b038aad1422362d62b7
+          name: 'CPU utilization'
+          type: DEPENDENT
+          key: system.cpu.util
+          delay: '0'
+          value_type: FLOAT
+          units: '%'
+          description: 'CPU utilization expressed in %.'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - 'return (100 - value)'
+          master_item:
+            key: 'system.cpu.util[,idle]'
+          tags:
+            - tag: component
+              value: cpu
+          triggers:
+            - uuid: 0669c549f92d4d1199ec1106c0f2959b
+              expression: 'min(/Proxmox VE by Zabbix agent/system.cpu.util,5m)>{$CPU.UTIL.CRIT}'
+              name: 'PVE: High CPU utilization'
+              event_name: 'PVE: High CPU utilization (over {$CPU.UTIL.CRIT}% for 5m)'
+              opdata: 'Current utilization: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              description: 'CPU utilization is too high. The system might be slow to respond.'
+              dependencies:
+                - name: 'PVE: Load average is too high'
+                  expression: |
+                    min(/Proxmox VE by Zabbix agent/system.cpu.load[all,avg1],5m)/last(/Proxmox VE by Zabbix agent/system.cpu.num)>{$LOAD_AVG_PER_CPU.MAX.WARN}
+                    and last(/Proxmox VE by Zabbix agent/system.cpu.load[all,avg5])>0
+                    and last(/Proxmox VE by Zabbix agent/system.cpu.load[all,avg15])>0
+              tags:
+                - tag: scope
+                  value: performance
+        - uuid: 06f115ff846b478ebde1ad52b240dbf3
+          name: 'CPU guest time'
+          key: 'system.cpu.util[,guest]'
+          value_type: FLOAT
+          units: '%'
+          description: 'Time spent on running a virtual CPU for a guest operating system.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 354aa14537c24714852f56b14d020b0b
+          name: 'CPU guest nice time'
+          key: 'system.cpu.util[,guest_nice]'
+          value_type: FLOAT
+          units: '%'
+          description: 'Time spent on running a niced guest (a virtual CPU for guest operating systems under the control of the Linux kernel).'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 3caf909940784043a12aa7c433cc9386
+          name: 'CPU idle time'
+          key: 'system.cpu.util[,idle]'
+          value_type: FLOAT
+          units: '%'
+          description: 'Time the CPU has spent doing nothing.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 73355e7ae4cf45a0bcf894073bf6429f
+          name: 'CPU interrupt time'
+          key: 'system.cpu.util[,interrupt]'
+          value_type: FLOAT
+          units: '%'
+          description: 'Time the CPU has spent servicing hardware interrupts.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 8ac0cbbde7cb4e969b25f6834d10347f
+          name: 'CPU iowait time'
+          key: 'system.cpu.util[,iowait]'
+          value_type: FLOAT
+          units: '%'
+          description: 'Time the CPU has been waiting for I/O to complete.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 820af78311bb4966a97e81790864d241
+          name: 'CPU nice time'
+          key: 'system.cpu.util[,nice]'
+          value_type: FLOAT
+          units: '%'
+          description: 'Time the CPU has spent running users'' processes that have been niced.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: b4b26e570a8b4d0fb0bebdef29276cd6
+          name: 'CPU softirq time'
+          key: 'system.cpu.util[,softirq]'
+          value_type: FLOAT
+          units: '%'
+          description: 'Time the CPU has been servicing software interrupts.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: b8d96fcdbd2044c4a0cb2c8d4875acd7
+          name: 'CPU steal time'
+          key: 'system.cpu.util[,steal]'
+          value_type: FLOAT
+          units: '%'
+          description: 'The amount of "stolen" CPU from this virtual machine by the hypervisor for other tasks, such as running another virtual machine.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 53b02e260ff946ccbd5bdcddc00d0e3a
+          name: 'CPU system time'
+          key: 'system.cpu.util[,system]'
+          value_type: FLOAT
+          units: '%'
+          description: 'Time the CPU has spent running the kernel and its processes.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: e6bbb53df77741b2af08d7121c391883
+          name: 'CPU user time'
+          key: 'system.cpu.util[,user]'
+          value_type: FLOAT
+          units: '%'
+          description: 'Time the CPU has spent running users'' processes that are not niced.'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: db5264d7b0ce4165a9a7a160052dae62
+          name: 'System name'
+          key: system.hostname
+          delay: 1h
+          value_type: CHAR
+          trends: '0'
+          description: 'The host name of the system.'
+          inventory_link: NAME
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 12h
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: 2ad4a63f2ba548478f06362b935aa02a
+              expression: 'change(/Proxmox VE by Zabbix agent/system.hostname) and length(last(/Proxmox VE by Zabbix agent/system.hostname))>0'
+              name: 'PVE: System name has changed'
+              event_name: 'PVE: System name has changed (new name: {ITEM.VALUE})'
+              priority: INFO
+              description: 'The name of the system has changed. Acknowledge to close the problem manually.'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: notice
+                - tag: scope
+                  value: security
+        - uuid: 0362d8c5b63742ff98d4b5c53e89afaa
+          name: 'System local time'
+          key: system.localtime
+          units: unixtime
+          description: 'The local system time of the host.'
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: 2224110c47ea4aad9c5112320842d49e
+              expression: 'fuzzytime(/Proxmox VE by Zabbix agent/system.localtime,{$SYSTEM.FUZZYTIME.MAX})=0'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'fuzzytime(/Proxmox VE by Zabbix agent/system.localtime,{$SYSTEM.FUZZYTIME.MIN})=1'
+              name: 'PVE: System time is out of sync'
+              event_name: 'PVE: System time is out of sync (diff with Zabbix server > {$SYSTEM.FUZZYTIME.MAX})'
+              priority: WARNING
+              description: 'The host''s system time is different from Zabbix server time.'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
+                - tag: scope
+                  value: performance
+        - uuid: bfbcad488e1b4884b01c2807c2ba952d
+          name: 'Operating system architecture'
+          key: system.sw.arch
+          delay: 1h
+          value_type: CHAR
+          trends: '0'
+          description: 'The architecture of the operating system.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: os
+        - uuid: 7b812610c0c542148b3c526e6683bf92
+          name: 'Operating system'
+          key: system.sw.os
+          delay: 1h
+          value_type: CHAR
+          trends: '0'
+          inventory_link: OS
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          tags:
+            - tag: component
+              value: os
+          triggers:
+            - uuid: c91c66e3835e4756985567330683aa2b
+              expression: 'change(/Proxmox VE by Zabbix agent/system.sw.os) and length(last(/Proxmox VE by Zabbix agent/system.sw.os))>0'
+              name: 'PVE: Operating system description has changed'
+              priority: INFO
+              description: 'The description of the operating system has changed. Possible reasons are that the system has been updated or replaced. Acknowledge to close the problem manually.'
+              manual_close: 'YES'
+              dependencies:
+                - name: 'PVE: System name has changed'
+                  expression: 'change(/Proxmox VE by Zabbix agent/system.hostname) and length(last(/Proxmox VE by Zabbix agent/system.hostname))>0'
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: 647b32acc7b9414888011b74eca139df
+          name: 'Number of installed packages'
+          key: system.sw.packages.get
+          delay: 1h
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.length()
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 12h
+          tags:
+            - tag: component
+              value: os
+          triggers:
+            - uuid: c8591f2b04534fc4ab1af91c47e17ab2
+              expression: 'change(/Proxmox VE by Zabbix agent/system.sw.packages.get)<>0'
+              name: 'PVE: Number of installed packages has been changed'
+              status: DISABLED
+              priority: WARNING
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: 80f5a0d4482f447c8006d864d87bf2bf
+          name: 'Free swap space'
+          key: 'system.swap.size[,free]'
+          units: B
+          description: 'The free space of the swap volume/file expressed in bytes.'
+          tags:
+            - tag: component
+              value: memory
+            - tag: component
+              value: storage
+        - uuid: bed73b1d6eb842a298689d9c5e017380
+          name: 'Free swap space in %'
+          key: 'system.swap.size[,pfree]'
+          value_type: FLOAT
+          units: '%'
+          description: 'The free space of the swap volume/file expressed in %.'
+          tags:
+            - tag: component
+              value: memory
+            - tag: component
+              value: storage
+        - uuid: 2842b76ce0a34f6abb156b6d9542815d
+          name: 'Total swap space'
+          key: 'system.swap.size[,total]'
+          units: B
+          description: 'The total space of the swap volume/file expressed in bytes.'
+          tags:
+            - tag: component
+              value: memory
+            - tag: component
+              value: storage
+        - uuid: 3031137d8b0543658004f46a8da38a6c
+          name: 'Swap in (pages per second)'
+          key: 'system.swap.in[,pages]'
+          value_type: FLOAT
+          units: '!pages/s'
+          description: 'Pages swapped in per second (4 KiB each). Sustained non-zero values mean a working set does not fit into RAM. This is the real swap problem indicator, not swap fill level.'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: memory
+          triggers:
+            - uuid: 9d11290778fe41c88b17da7c401dbc1e
+              expression: 'min(/Proxmox VE by Zabbix agent/system.swap.in[,pages],5m)>{$SWAP.IN.PAGES.HIGH}'
+              name: 'PVE: Heavy swap-in activity'
+              event_name: 'PVE: Heavy swap-in activity (>{$SWAP.IN.PAGES.HIGH} pages/s for 5m)'
+              opdata: 'Swap in: {ITEM.LASTVALUE1}'
+              priority: HIGH
+              description: 'The host is constantly reading pages back from swap. Guests are likely stalling. Reduce memory commitment or add RAM.'
+              tags:
+                - tag: scope
+                  value: performance
+            - uuid: de2f6e48447d4c198febc3be2781cf7c
+              expression: 'min(/Proxmox VE by Zabbix agent/system.swap.in[,pages],15m)>{$SWAP.IN.PAGES.WARN}'
+              name: 'PVE: Sustained swap-in activity'
+              event_name: 'PVE: Sustained swap-in activity (>{$SWAP.IN.PAGES.WARN} pages/s for 15m)'
+              opdata: 'Swap in: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              description: 'Pages are continuously swapped back in, so the working set does not fit into RAM.'
+              dependencies:
+                - name: 'PVE: Heavy swap-in activity'
+                  expression: 'min(/Proxmox VE by Zabbix agent/system.swap.in[,pages],5m)>{$SWAP.IN.PAGES.HIGH}'
+              tags:
+                - tag: scope
+                  value: performance
+        - uuid: 53f9f47a79454729ac830241c0b4f40d
+          name: 'Swap out (pages per second)'
+          key: 'system.swap.out[,pages]'
+          value_type: FLOAT
+          units: '!pages/s'
+          description: 'Pages swapped out per second (4 KiB each). Bursts (e.g. during backups) are normal, so there is no trigger on this item.'
+          preprocessing:
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          tags:
+            - tag: component
+              value: memory
+        - uuid: aa6e617895234787914914c5d06fc1e1
+          name: 'Memory pressure (PSI): Get data'
+          key: 'vfs.file.contents[/proc/pressure/memory]'
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Raw content of /proc/pressure/memory, used by dependent PSI items.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 8c7f0504ad8c4c7080d70889ef358653
+          name: 'Memory pressure (PSI): full avg60'
+          type: DEPENDENT
+          key: psi.memory.full.avg60
+          delay: '0'
+          value_type: FLOAT
+          units: '%'
+          description: 'Share of time in the last 60s during which all non-idle tasks were stalled on memory (reclaim, swap-in, refaults).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'full avg10=[0-9.]+ avg60=([0-9.]+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/pressure/memory]'
+          tags:
+            - tag: component
+              value: memory
+          triggers:
+            - uuid: 51ce087e615840d584221171e04fdbfe
+              expression: 'min(/Proxmox VE by Zabbix agent/psi.memory.full.avg60,5m)>{$PSI.MEM.FULL.AVG60.HIGH}'
+              name: 'PVE: High memory pressure (full)'
+              event_name: 'PVE: High memory pressure (PSI full avg60 >{$PSI.MEM.FULL.AVG60.HIGH}% for 5m)'
+              opdata: 'PSI full avg60: {ITEM.LASTVALUE1}'
+              priority: HIGH
+              description: 'All non-idle tasks are regularly stalled waiting for memory. The host is thrashing.'
+              tags:
+                - tag: scope
+                  value: performance
+        - uuid: 2f780908cdb74cf0b2696076971e1bb4
+          name: 'Memory pressure (PSI): some avg60'
+          type: DEPENDENT
+          key: psi.memory.some.avg60
+          delay: '0'
+          value_type: FLOAT
+          units: '%'
+          description: 'Share of time in the last 60s during which at least one task was stalled on memory.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'some avg10=[0-9.]+ avg60=([0-9.]+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/pressure/memory]'
+          tags:
+            - tag: component
+              value: memory
+          triggers:
+            - uuid: 684af7cde3d048ff893385e6a9effb01
+              expression: 'min(/Proxmox VE by Zabbix agent/psi.memory.some.avg60,10m)>{$PSI.MEM.SOME.AVG60.WARN}'
+              name: 'PVE: Memory pressure (some)'
+              event_name: 'PVE: Memory pressure (PSI some avg60 >{$PSI.MEM.SOME.AVG60.WARN}% for 10m)'
+              opdata: 'PSI some avg60: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              description: 'Tasks are regularly stalled waiting for memory.'
+              dependencies:
+                - name: 'PVE: High memory pressure (full)'
+                  expression: 'min(/Proxmox VE by Zabbix agent/psi.memory.full.avg60,5m)>{$PSI.MEM.FULL.AVG60.HIGH}'
+              tags:
+                - tag: scope
+                  value: performance
+        - uuid: 28f0af57acfb44eea6946e7e3c78f3f2
+          name: 'System description'
+          key: system.uname
+          delay: 15m
+          value_type: CHAR
+          trends: '0'
+          description: 'The information as normally returned by `uname -a`.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 12h
+          tags:
+            - tag: component
+              value: system
+        - uuid: edcb6cd636d44a5ab396e4322372ab14
+          name: 'System uptime'
+          key: system.uptime
+          delay: 30s
+          trends: '0'
+          units: uptime
+          description: 'The system uptime expressed in the following format: "N days, hh:mm:ss".'
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: 05b471acd5074b0182b5041857e550ee
+              expression: 'last(/Proxmox VE by Zabbix agent/system.uptime)<10m'
+              name: 'PVE: {HOST.NAME} has been restarted'
+              event_name: 'PVE: {HOST.NAME} has been restarted (uptime < 10m)'
+              priority: WARNING
+              description: 'The host uptime is less than 10 minutes.'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: 5e8c7c36847c4365a7501db157216e8a
+          name: 'Number of logged in users'
+          key: system.users.num
+          description: 'The number of users who are currently logged in.'
+          tags:
+            - tag: component
+              value: environment
+        - uuid: 6f8b89f3bea049f9b5429989c0630450
+          name: 'Checksum of /etc/passwd'
+          key: 'vfs.file.cksum[/etc/passwd,sha256]'
+          delay: 15m
+          value_type: CHAR
+          trends: '0'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          tags:
+            - tag: component
+              value: security
+          triggers:
+            - uuid: 0c29b87f3515478181ffc066a63e62e2
+              expression: 'last(/Proxmox VE by Zabbix agent/vfs.file.cksum[/etc/passwd,sha256],#1)<>last(/Proxmox VE by Zabbix agent/vfs.file.cksum[/etc/passwd,sha256],#2)'
+              name: 'PVE: /etc/passwd has been changed'
+              priority: INFO
+              manual_close: 'YES'
+              dependencies:
+                - name: 'PVE: Operating system description has changed'
+                  expression: 'change(/Proxmox VE by Zabbix agent/system.sw.os) and length(last(/Proxmox VE by Zabbix agent/system.sw.os))>0'
+                - name: 'PVE: System name has changed'
+                  expression: 'change(/Proxmox VE by Zabbix agent/system.hostname) and length(last(/Proxmox VE by Zabbix agent/system.hostname))>0'
+              tags:
+                - tag: scope
+                  value: security
+        - uuid: 129bc7f7df234f2aa93c65bc5ad87cf3
+          name: 'Get filesystems'
+          key: vfs.fs.get
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'The `vfs.fs.get` key acquires raw information set about the filesystems. Later to be extracted by preprocessing in dependent items.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 82fb437f58e64715be38a88de0cc9470
+          name: 'Available memory'
+          key: 'vm.memory.size[available]'
+          units: B
+          description: |
+            The available memory:
+            - in Linux = free + buffers + cache;
+            - on other platforms calculation may vary.
+            
+            See also Appendixes in Zabbix Documentation about parameters of the `vm.memory.size` item.
+          tags:
+            - tag: component
+              value: memory
+        - uuid: 0432bd0dbd464c42bb53b902406cab03
+          name: 'Available memory in %'
+          key: 'vm.memory.size[pavailable]'
+          value_type: FLOAT
+          units: '%'
+          description: 'The available memory as percentage of the total. See also Appendixes in Zabbix Documentation about parameters of the `vm.memory.size` item.'
+          tags:
+            - tag: component
+              value: memory
+        - uuid: 1e6315d3659047ba8dee2dec317f964a
+          name: 'Total memory'
+          key: 'vm.memory.size[total]'
+          units: B
+          description: 'Total memory expressed in bytes.'
+          tags:
+            - tag: component
+              value: memory
+        - uuid: cb5b12e8e90d483fa2cf3dfbd52b0dd7
+          name: 'Memory utilization'
+          type: DEPENDENT
+          key: vm.memory.utilization
+          delay: '0'
+          value_type: FLOAT
+          units: '%'
+          description: 'The percentage of used memory is calculated as `100-pavailable`.'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - 'return (100-value);'
+          master_item:
+            key: 'vm.memory.size[pavailable]'
+          tags:
+            - tag: component
+              value: memory
+          triggers:
+            - uuid: 44eba858a0f24ebf84da4d76b1e521c0
+              expression: 'min(/Proxmox VE by Zabbix agent/vm.memory.utilization,5m)>{$MEMORY.UTIL.MAX}'
+              name: 'PVE: High memory utilization'
+              event_name: 'PVE: High memory utilization (>{$MEMORY.UTIL.MAX}% for 5m)'
+              priority: AVERAGE
+              description: 'The system is running out of free memory.'
+              dependencies:
+                - name: 'PVE: Lack of available memory'
+                  expression: 'max(/Proxmox VE by Zabbix agent/vm.memory.size[available],5m)<{$MEMORY.AVAILABLE.MIN} and last(/Proxmox VE by Zabbix agent/vm.memory.size[total])>0'
+              tags:
+                - tag: scope
+                  value: capacity
+                - tag: scope
+                  value: performance
+        - uuid: 1e04749679504efcbb3d99be5ae42e7f
+          name: 'Zabbix agent availability'
+          type: INTERNAL
+          key: 'zabbix[host,agent,available]'
+          description: 'Used for monitoring the availability status of the agent.'
+          valuemap:
+            name: zabbix.host.available
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: 1e8ded2942654f7e961f7662a54d96f4
+              expression: 'max(/Proxmox VE by Zabbix agent/zabbix[host,agent,available],{$AGENT.TIMEOUT})=0'
+              name: 'PVE: Zabbix agent is not available'
+              event_name: 'PVE: Zabbix agent is not available (for {$AGENT.TIMEOUT})'
+              priority: AVERAGE
+              description: 'For passive agents only, host availability is used with `{$AGENT.TIMEOUT}` as a time threshold.'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
+      discovery_rules:
+        - uuid: e5060ca30ad048bbb18a20d11b4e0589
+          name: 'Network interface discovery'
+          key: net.if.discovery
+          delay: 1h
+          filter:
+            evaltype: AND
+            conditions:
+              - macro: '{#IFNAME}'
+                value: '{$NET.IF.IFNAME.MATCHES}'
+                formulaid: A
+              - macro: '{#IFNAME}'
+                value: '{$NET.IF.IFNAME.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+                formulaid: B
+          description: 'The discovery of network interfaces.'
+          item_prototypes:
+            - uuid: f7778fb781654bdc8281c53676aef945
+              name: 'Interface {#IFNAME}: Inbound packets discarded'
+              key: 'net.if.in["{#IFNAME}",dropped]'
+              delay: 3m
+              preprocessing:
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+              tags:
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFNAME}'
+            - uuid: 5068b4c443c24056b4e3b02bf1e24bf7
+              name: 'Interface {#IFNAME}: Inbound packets with errors'
+              key: 'net.if.in["{#IFNAME}",errors]'
+              delay: 3m
+              preprocessing:
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+              tags:
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFNAME}'
+            - uuid: 4f81b506228344a6a7c923fa0de7c28e
+              name: 'Interface {#IFNAME}: Bits received'
+              key: 'net.if.in["{#IFNAME}"]'
+              delay: 3m
+              units: bps
+              preprocessing:
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+                - type: MULTIPLIER
+                  parameters:
+                    - '8'
+              tags:
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFNAME}'
+            - uuid: 868642ba636343f7949a5d3498197c77
+              name: 'Interface {#IFNAME}: Outbound packets discarded'
+              key: 'net.if.out["{#IFNAME}",dropped]'
+              delay: 3m
+              preprocessing:
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+              tags:
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFNAME}'
+            - uuid: cac2df4355fd40baa598979fbc2687ce
+              name: 'Interface {#IFNAME}: Outbound packets with errors'
+              key: 'net.if.out["{#IFNAME}",errors]'
+              delay: 3m
+              preprocessing:
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+              tags:
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFNAME}'
+            - uuid: 22441a38ea1448d8a996ca3dfa638448
+              name: 'Interface {#IFNAME}: Bits sent'
+              key: 'net.if.out["{#IFNAME}"]'
+              delay: 3m
+              units: bps
+              preprocessing:
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+                - type: MULTIPLIER
+                  parameters:
+                    - '8'
+              tags:
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFNAME}'
+            - uuid: e9769151b3a848378299996566000323
+              name: 'Interface {#IFNAME}: Operational status'
+              key: 'vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"]'
+              trends: '0'
+              description: 'Reference: https://www.kernel.org/doc/Documentation/networking/operstates.txt'
+              valuemap:
+                name: ifOperStatus
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var newvalue;
+                      switch(value) {
+                        case "unknown":
+                      	newvalue = 0;
+                      	break;
+                        case "notpresent":
+                      	newvalue = 1;
+                      	break;
+                        case "down":
+                      	newvalue = 2;
+                      	break;
+                        case "lowerlayerdown":
+                      	newvalue = 3;
+                      	break;
+                        case "testing":
+                      	newvalue = 4;
+                      	break;
+                        case "dormant":
+                      	newvalue = 5;
+                      	break;
+                        case "up":
+                      	newvalue = 6;
+                      	break;  default:
+                      	newvalue = "Problem parsing interface operstate in JS";
+                      }
+                      return newvalue;
+              tags:
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFNAME}'
+              trigger_prototypes:
+                - uuid: f65b0eeccae74c469db440a268486038
+                  expression: '{$IFCONTROL:"{#IFNAME}"}=1 and last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"])=2 and (last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"],#1)<>last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"],#2))'
+                  recovery_mode: RECOVERY_EXPRESSION
+                  recovery_expression: 'last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"])<>2 or {$IFCONTROL:"{#IFNAME}"}=0'
+                  name: 'PVE: Interface {#IFNAME}: Link down'
+                  opdata: 'Current state: {ITEM.LASTVALUE1}'
+                  priority: AVERAGE
+                  description: |
+                    This trigger expression works as follows:
+                    1. It can be triggered if the operations status is down.
+                    2. `{$IFCONTROL:"{#IFNAME}"}=1` - a user can redefine the context macro to "0", marking this interface as not important. No new trigger will be fired if this interface is down.
+                    3. `last(/TEMPLATE_NAME/METRIC,#1)<>last(/TEMPLATE_NAME/METRIC,#2)` - the trigger fires only if the operational status was up to (1) sometime before (so, does not fire for "eternal off" interfaces.)
+                    
+                    WARNING: if closed manually - it will not fire again on the next poll, because of .diff.
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: 7c9494c54091431fba8809d3e875ba30
+              name: 'Interface {#IFNAME}: Speed'
+              key: 'vfs.file.contents["/sys/class/net/{#IFNAME}/speed"]'
+              delay: 5m
+              trends: '0'
+              units: bps
+              description: |
+                It indicates the latest or current speed value of the interface. The value is an integer representing the link speed expressed in bits/sec.
+                This attribute is only valid for the interfaces that implement the ethtool `get_link_ksettings` method (mostly Ethernet).
+                
+                Reference: https://www.kernel.org/doc/Documentation/ABI/testing/sysfs-class-net
+              preprocessing:
+                - type: CHECK_NOT_SUPPORTED
+                  parameters:
+                    - '-1'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+                - type: IN_RANGE
+                  parameters:
+                    - '1'
+                    - ''
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+                - type: MULTIPLIER
+                  parameters:
+                    - '1000000'
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1h
+              tags:
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFNAME}'
+            - uuid: 8ffda3660fe64dd89d8c2308eecf22b3
+              name: 'Interface {#IFNAME}: Interface type'
+              key: 'vfs.file.contents["/sys/class/net/{#IFNAME}/type"]'
+              delay: 1h
+              trends: '0'
+              description: |
+                It indicates the interface protocol type as a decimal value.
+                See `include/uapi/linux/if_arp.h` for all possible values.
+                Reference: https://www.kernel.org/doc/Documentation/ABI/testing/sysfs-class-net
+              valuemap:
+                name: 'Linux::Interface protocol types'
+              preprocessing:
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1d
+              tags:
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFNAME}'
+          trigger_prototypes:
+            - uuid: 2c1170cdc63c4a0bb354a3bc9edf1670
+              expression: |
+                change(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/speed"])<0 and last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/speed"])>0
+                and
+                (last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/type"])=6 or last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/type"])=1)
+                and
+                (last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"])<>2)
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: |
+                (change(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/speed"])>0 and last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/speed"],#2)>0) or
+                (last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"])=2)
+              name: 'PVE: Interface {#IFNAME}: Ethernet has changed to lower speed than it was before'
+              opdata: 'Current reported speed: {ITEM.LASTVALUE1}'
+              priority: INFO
+              description: 'This Ethernet connection has transitioned down from its known maximum speed. This might be a sign of autonegotiation issues. Acknowledge to close the problem manually.'
+              manual_close: 'YES'
+              dependencies:
+                - name: 'PVE: Interface {#IFNAME}: Link down'
+                  expression: '{$IFCONTROL:"{#IFNAME}"}=1 and last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"])=2 and (last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"],#1)<>last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"],#2))'
+                  recovery_expression: 'last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"])<>2 or {$IFCONTROL:"{#IFNAME}"}=0'
+              tags:
+                - tag: scope
+                  value: performance
+            - uuid: 4b1618e264474765ade97f0c6c9e4bf5
+              expression: |
+                (avg(/Proxmox VE by Zabbix agent/net.if.in["{#IFNAME}"],15m)>({$IF.UTIL.MAX:"{#IFNAME}"}/100)*last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/speed"]) or
+                avg(/Proxmox VE by Zabbix agent/net.if.out["{#IFNAME}"],15m)>({$IF.UTIL.MAX:"{#IFNAME}"}/100)*last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/speed"])) and
+                last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/speed"])>0
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: |
+                avg(/Proxmox VE by Zabbix agent/net.if.in["{#IFNAME}"],15m)<(({$IF.UTIL.MAX:"{#IFNAME}"}-3)/100)*last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/speed"]) and
+                avg(/Proxmox VE by Zabbix agent/net.if.out["{#IFNAME}"],15m)<(({$IF.UTIL.MAX:"{#IFNAME}"}-3)/100)*last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/speed"])
+              name: 'PVE: Interface {#IFNAME}: High bandwidth usage'
+              event_name: 'PVE: Interface {#IFNAME}: High bandwidth usage (>{$IF.UTIL.MAX:"{#IFNAME}"}%)'
+              opdata: 'In: {ITEM.LASTVALUE1}, out: {ITEM.LASTVALUE3}, speed: {ITEM.LASTVALUE2}'
+              priority: WARNING
+              description: 'The utilization of the network interface is close to its estimated maximum bandwidth.'
+              manual_close: 'YES'
+              dependencies:
+                - name: 'PVE: Interface {#IFNAME}: Link down'
+                  expression: '{$IFCONTROL:"{#IFNAME}"}=1 and last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"])=2 and (last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"],#1)<>last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"],#2))'
+                  recovery_expression: 'last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"])<>2 or {$IFCONTROL:"{#IFNAME}"}=0'
+              tags:
+                - tag: scope
+                  value: performance
+            - uuid: bdf84db116ea4363ab5c8c2aa96668c6
+              expression: |
+                min(/Proxmox VE by Zabbix agent/net.if.in["{#IFNAME}",errors],5m)>{$IF.ERRORS.WARN:"{#IFNAME}"}
+                or min(/Proxmox VE by Zabbix agent/net.if.out["{#IFNAME}",errors],5m)>{$IF.ERRORS.WARN:"{#IFNAME}"}
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: |
+                max(/Proxmox VE by Zabbix agent/net.if.in["{#IFNAME}",errors],5m)<{$IF.ERRORS.WARN:"{#IFNAME}"}*0.8
+                and max(/Proxmox VE by Zabbix agent/net.if.out["{#IFNAME}",errors],5m)<{$IF.ERRORS.WARN:"{#IFNAME}"}*0.8
+              name: 'PVE: Interface {#IFNAME}: High error rate'
+              event_name: 'PVE: Interface {#IFNAME}: High error rate (>{$IF.ERRORS.WARN:"{#IFNAME}"} for 5m)'
+              opdata: 'errors in: {ITEM.LASTVALUE1}, errors out: {ITEM.LASTVALUE2}'
+              priority: WARNING
+              description: 'It recovers when it is below 80% of the `{$IF.ERRORS.WARN:"{#IFNAME}"}` threshold.'
+              manual_close: 'YES'
+              dependencies:
+                - name: 'PVE: Interface {#IFNAME}: Link down'
+                  expression: '{$IFCONTROL:"{#IFNAME}"}=1 and last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"])=2 and (last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"],#1)<>last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"],#2))'
+                  recovery_expression: 'last(/Proxmox VE by Zabbix agent/vfs.file.contents["/sys/class/net/{#IFNAME}/operstate"])<>2 or {$IFCONTROL:"{#IFNAME}"}=0'
+              tags:
+                - tag: scope
+                  value: availability
+                - tag: scope
+                  value: performance
+          graph_prototypes:
+            - uuid: 1339ebb47f5445d68c561b2efd988451
+              name: 'Interface {#IFNAME}: Network traffic'
+              graph_items:
+                - drawtype: GRADIENT_LINE
+                  color: 199C0D
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'net.if.in["{#IFNAME}"]'
+                - sortorder: '1'
+                  drawtype: BOLD_LINE
+                  color: F63100
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'net.if.out["{#IFNAME}"]'
+                - sortorder: '2'
+                  color: 00611C
+                  yaxisside: RIGHT
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'net.if.out["{#IFNAME}",errors]'
+                - sortorder: '3'
+                  color: F7941D
+                  yaxisside: RIGHT
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'net.if.in["{#IFNAME}",errors]'
+                - sortorder: '4'
+                  color: FC6EA3
+                  yaxisside: RIGHT
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'net.if.out["{#IFNAME}",dropped]'
+                - sortorder: '5'
+                  color: 6C59DC
+                  yaxisside: RIGHT
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'net.if.in["{#IFNAME}",dropped]'
+        - uuid: 69c07d719677441eac54285364d3de76
+          name: 'Block devices discovery'
+          key: vfs.dev.discovery
+          delay: 1h
+          filter:
+            evaltype: AND
+            conditions:
+              - macro: '{#DEVNAME}'
+                value: '{$VFS.DEV.DEVNAME.MATCHES}'
+                formulaid: A
+              - macro: '{#DEVNAME}'
+                value: '{$VFS.DEV.DEVNAME.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+                formulaid: B
+              - macro: '{#DEVTYPE}'
+                value: disk
+                formulaid: C
+          item_prototypes:
+            - uuid: 983ed3e50a4d490f8b602e47fbf7e14d
+              name: '{#DEVNAME}: Disk average queue size (avgqu-sz)'
+              type: DEPENDENT
+              key: 'vfs.dev.queue_size[{#DEVNAME}]'
+              delay: '0'
+              value_type: FLOAT
+              description: 'The current average disk queue; the number of requests outstanding on the disk while the performance data is being collected.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[10]'
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+                - type: MULTIPLIER
+                  parameters:
+                    - '0.001'
+              master_item:
+                key: 'vfs.file.contents[/sys/block/{#DEVNAME}/stat]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: disk
+                  value: '{#DEVNAME}'
+            - uuid: 893bc9ee4ab24112b85e8e57ec772cba
+              name: '{#DEVNAME}: Disk read request avg waiting time (r_await)'
+              type: CALCULATED
+              key: 'vfs.dev.read.await[{#DEVNAME}]'
+              value_type: FLOAT
+              units: '!ms'
+              params: '(last(//vfs.dev.read.time.rate[{#DEVNAME}])/(last(//vfs.dev.read.rate[{#DEVNAME}])+(last(//vfs.dev.read.rate[{#DEVNAME}])=0)))*1000*(last(//vfs.dev.read.rate[{#DEVNAME}]) > 0)'
+              description: 'This formula contains two Boolean expressions that evaluate to 1 or 0 in order to set the calculated metric to zero and to avoid the exception - division by zero.'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: disk
+                  value: '{#DEVNAME}'
+            - uuid: fcd1f6d9365445f898a65727314edec0
+              name: '{#DEVNAME}: Disk read rate'
+              type: DEPENDENT
+              key: 'vfs.dev.read.rate[{#DEVNAME}]'
+              delay: '0'
+              value_type: FLOAT
+              units: '!r/s'
+              description: 'r/s (read operations per second) - the number (after merges) of read requests completed per second for the device.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[0]'
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+              master_item:
+                key: 'vfs.file.contents[/sys/block/{#DEVNAME}/stat]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: disk
+                  value: '{#DEVNAME}'
+            - uuid: b57093887ccc45c1b8136a63d2b06fa2
+              name: '{#DEVNAME}: Disk read time (rate)'
+              type: DEPENDENT
+              key: 'vfs.dev.read.time.rate[{#DEVNAME}]'
+              delay: '0'
+              value_type: FLOAT
+              description: 'The rate of total read time counter; used in `r_await` calculation.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[3]'
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+                - type: MULTIPLIER
+                  parameters:
+                    - '0.001'
+              master_item:
+                key: 'vfs.file.contents[/sys/block/{#DEVNAME}/stat]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: disk
+                  value: '{#DEVNAME}'
+            - uuid: 7f325e542a48420f8382d5e882f7aa24
+              name: '{#DEVNAME}: Disk utilization'
+              type: DEPENDENT
+              key: 'vfs.dev.util[{#DEVNAME}]'
+              delay: '0'
+              value_type: FLOAT
+              units: '%'
+              description: 'The percentage of elapsed time during which the selected disk drive was busy while servicing read or write requests.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[9]'
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+                - type: MULTIPLIER
+                  parameters:
+                    - '0.1'
+              master_item:
+                key: 'vfs.file.contents[/sys/block/{#DEVNAME}/stat]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: disk
+                  value: '{#DEVNAME}'
+            - uuid: 64b80b9254444daf922b4a4180c3b268
+              name: '{#DEVNAME}: Disk write request avg waiting time (w_await)'
+              type: CALCULATED
+              key: 'vfs.dev.write.await[{#DEVNAME}]'
+              value_type: FLOAT
+              units: '!ms'
+              params: '(last(//vfs.dev.write.time.rate[{#DEVNAME}])/(last(//vfs.dev.write.rate[{#DEVNAME}])+(last(//vfs.dev.write.rate[{#DEVNAME}])=0)))*1000*(last(//vfs.dev.write.rate[{#DEVNAME}]) > 0)'
+              description: 'This formula contains two Boolean expressions that evaluate to 1 or 0 in order to set the calculated metric to zero and to avoid the exception - division by zero.'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: disk
+                  value: '{#DEVNAME}'
+            - uuid: e23a2ba7178b4c958fe2a5a587c2ec77
+              name: '{#DEVNAME}: Disk write rate'
+              type: DEPENDENT
+              key: 'vfs.dev.write.rate[{#DEVNAME}]'
+              delay: '0'
+              value_type: FLOAT
+              units: '!w/s'
+              description: 'w/s (write operations per second) - the number (after merges) of write requests completed per second for the device.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[4]'
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+              master_item:
+                key: 'vfs.file.contents[/sys/block/{#DEVNAME}/stat]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: disk
+                  value: '{#DEVNAME}'
+            - uuid: bcedda7dd7674d9a8027637b6bc1af1b
+              name: '{#DEVNAME}: Disk write time (rate)'
+              type: DEPENDENT
+              key: 'vfs.dev.write.time.rate[{#DEVNAME}]'
+              delay: '0'
+              value_type: FLOAT
+              description: 'The rate of total write time counter; used in `w_await` calculation.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[7]'
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+                - type: MULTIPLIER
+                  parameters:
+                    - '0.001'
+              master_item:
+                key: 'vfs.file.contents[/sys/block/{#DEVNAME}/stat]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: disk
+                  value: '{#DEVNAME}'
+            - uuid: 834811a195054bc9ba66c931c896f47d
+              name: '{#DEVNAME}: Get stats'
+              key: 'vfs.file.contents[/sys/block/{#DEVNAME}/stat]'
+              history: '0'
+              value_type: TEXT
+              trends: '0'
+              description: 'The contents of get `/sys/block/{#DEVNAME}/stat` to get the disk statistics.'
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - 'return JSON.stringify(value.trim().split(/ +/));'
+              tags:
+                - tag: component
+                  value: raw
+          trigger_prototypes:
+            - uuid: 588e6e8e078349a79003ab1fd654fc9c
+              expression: 'min(/Proxmox VE by Zabbix agent/vfs.dev.read.await[{#DEVNAME}],15m) > {$VFS.DEV.READ.AWAIT.WARN:"{#DEVNAME}"} or min(/Proxmox VE by Zabbix agent/vfs.dev.write.await[{#DEVNAME}],15m) > {$VFS.DEV.WRITE.AWAIT.WARN:"{#DEVNAME}"}'
+              name: 'PVE: {#DEVNAME}: Disk read/write request responses are too high'
+              event_name: 'PVE: {#DEVNAME}: Disk read/write request responses are too high (read > {$VFS.DEV.READ.AWAIT.WARN:"{#DEVNAME}"} ms for 15m or write > {$VFS.DEV.WRITE.AWAIT.WARN:"{#DEVNAME}"} ms for 15m)'
+              priority: WARNING
+              description: 'This trigger might indicate the disk `{#DEVNAME}` saturation.'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: performance
+          graph_prototypes:
+            - uuid: d327e199a778464eae6ef65e6de21c2d
+              name: '{#DEVNAME}: Disk average waiting time'
+              graph_items:
+                - color: 199C0D
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'vfs.dev.read.await[{#DEVNAME}]'
+                - sortorder: '1'
+                  drawtype: GRADIENT_LINE
+                  color: F63100
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'vfs.dev.write.await[{#DEVNAME}]'
+            - uuid: 653efe8110e04f89ba39549caea9d103
+              name: '{#DEVNAME}: Disk read/write rates'
+              graph_items:
+                - color: 199C0D
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'vfs.dev.read.rate[{#DEVNAME}]'
+                - sortorder: '1'
+                  drawtype: GRADIENT_LINE
+                  color: F63100
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'vfs.dev.write.rate[{#DEVNAME}]'
+            - uuid: 3060e6f271c44a85ac846ec78fd6d952
+              name: '{#DEVNAME}: Disk utilization and queue'
+              graph_items:
+                - color: 199C0D
+                  yaxisside: RIGHT
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'vfs.dev.queue_size[{#DEVNAME}]'
+                - sortorder: '1'
+                  drawtype: GRADIENT_LINE
+                  color: F63100
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'vfs.dev.util[{#DEVNAME}]'
+        - uuid: 3b9faf3e9ad74e10aeee9823699e5252
+          name: 'Mounted filesystem discovery'
+          type: DEPENDENT
+          key: vfs.fs.dependent.discovery
+          delay: '0'
+          filter:
+            evaltype: AND
+            conditions:
+              - macro: '{#FSNAME}'
+                value: '{$VFS.FS.FSNAME.MATCHES}'
+                formulaid: A
+              - macro: '{#FSNAME}'
+                value: '{$VFS.FS.FSNAME.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+                formulaid: B
+              - macro: '{#FSTYPE}'
+                value: '{$VFS.FS.FSTYPE.MATCHES}'
+                formulaid: C
+              - macro: '{#FSTYPE}'
+                value: '{$VFS.FS.FSTYPE.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+                formulaid: D
+          description: 'The discovery of mounted filesystems with different types.'
+          item_prototypes:
+            - uuid: 050beb76fddf4353810b2aa5859c57fb
+              name: 'FS [{#FSNAME}]: Inodes: Free, in %'
+              type: DEPENDENT
+              key: 'vfs.fs.dependent.inode[{#FSNAME},pfree]'
+              delay: '0'
+              value_type: FLOAT
+              units: '%'
+              description: 'Free metadata space expressed in %.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.inodes.pfree
+              master_item:
+                key: 'vfs.fs.dependent[{#FSNAME},data]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: filesystem
+                  value: '{#FSNAME}'
+                - tag: fstype
+                  value: '{#FSTYPE}'
+              trigger_prototypes:
+                - uuid: 6b0e09fccf3f4c4f966d79ee6be10387
+                  expression: 'min(/Proxmox VE by Zabbix agent/vfs.fs.dependent.inode[{#FSNAME},pfree],5m)<{$VFS.FS.INODE.PFREE.MIN.CRIT:"{#FSNAME}"}'
+                  name: 'PVE: FS [{#FSNAME}]: Running out of free inodes'
+                  event_name: 'PVE: {#FSNAME}: Running out of free inodes (free < {$VFS.FS.INODE.PFREE.MIN.CRIT:"{#FSNAME}"}%)'
+                  opdata: 'Free inodes: {ITEM.LASTVALUE1}'
+                  priority: AVERAGE
+                  description: 'Disk writing may fail if index nodes are exhausted, leading to error messages like "No space left on device" or "Disk is full", despite available free space.'
+                  tags:
+                    - tag: scope
+                      value: capacity
+                    - tag: scope
+                      value: performance
+                - uuid: 78e0a6c23fd94b29adef59fac1fc1067
+                  expression: 'min(/Proxmox VE by Zabbix agent/vfs.fs.dependent.inode[{#FSNAME},pfree],5m)<{$VFS.FS.INODE.PFREE.MIN.WARN:"{#FSNAME}"}'
+                  name: 'PVE: FS [{#FSNAME}]: Running out of free inodes'
+                  event_name: 'PVE: FS [{#FSNAME}]: Running out of free inodes (free < {$VFS.FS.INODE.PFREE.MIN.WARN:"{#FSNAME}"}%)'
+                  opdata: 'Free inodes: {ITEM.LASTVALUE1}'
+                  priority: WARNING
+                  description: 'Disk writing may fail if index nodes are exhausted, leading to error messages like "No space left on device" or "Disk is full", despite available free space.'
+                  dependencies:
+                    - name: 'PVE: FS [{#FSNAME}]: Running out of free inodes'
+                      expression: 'min(/Proxmox VE by Zabbix agent/vfs.fs.dependent.inode[{#FSNAME},pfree],5m)<{$VFS.FS.INODE.PFREE.MIN.CRIT:"{#FSNAME}"}'
+                  tags:
+                    - tag: scope
+                      value: capacity
+                    - tag: scope
+                      value: performance
+            - uuid: 263c13ab0b8443baadff7f807cfa1226
+              name: 'FS [{#FSNAME}]: Space: Available'
+              type: DEPENDENT
+              key: 'vfs.fs.dependent.size[{#FSNAME},free]'
+              delay: '0'
+              units: B
+              description: 'Available storage space expressed in bytes.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.bytes.free
+              master_item:
+                key: 'vfs.fs.dependent[{#FSNAME},data]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: filesystem
+                  value: '{#FSNAME}'
+                - tag: fstype
+                  value: '{#FSTYPE}'
+            - uuid: 4b75331b4abe4313b3551ccf8146c859
+              name: 'FS [{#FSNAME}]: Space: Used, in %'
+              type: DEPENDENT
+              key: 'vfs.fs.dependent.size[{#FSNAME},pused]'
+              delay: '0'
+              value_type: FLOAT
+              units: '%'
+              description: 'Calculated as the percentage of currently used space compared to the maximum available space.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.bytes.pused
+              master_item:
+                key: 'vfs.fs.dependent[{#FSNAME},data]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: filesystem
+                  value: '{#FSNAME}'
+                - tag: fstype
+                  value: '{#FSTYPE}'
+              trigger_prototypes:
+                - uuid: 75d777a43f734a9eba37e1a92ba62f96
+                  expression: 'min(/Proxmox VE by Zabbix agent/vfs.fs.dependent.size[{#FSNAME},pused],5m)>{$VFS.FS.PUSED.MAX.CRIT:"{#FSNAME}"}'
+                  name: 'PVE: FS [{#FSNAME}]: Space is critically low'
+                  event_name: 'PVE: FS [{#FSNAME}]: Space is critically low (used > {$VFS.FS.PUSED.MAX.CRIT:"{#FSNAME}"}%, total {{?last(//vfs.fs.dependent.size[{#FSNAME},total])/1024/1024/1024}.fmtnum(1)}GB)'
+                  opdata: 'Space used: {{ITEM.LASTVALUE1}.fmtnum(1)}%'
+                  priority: AVERAGE
+                  description: |
+                    The volume's space usage exceeds the `{$VFS.FS.PUSED.MAX.CRIT:"{#FSNAME}"}%` limit.
+                    The trigger expression is based on the current used and maximum available spaces.
+                    Event name represents the total volume space, which can differ from the maximum available space, depending on the filesystem type.
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: capacity
+                - uuid: 8d1c753efa2a427ea49728fd5b391bf6
+                  expression: 'min(/Proxmox VE by Zabbix agent/vfs.fs.dependent.size[{#FSNAME},pused],5m)>{$VFS.FS.PUSED.MAX.WARN:"{#FSNAME}"}'
+                  name: 'PVE: FS [{#FSNAME}]: Space is low'
+                  event_name: 'PVE: FS [{#FSNAME}]: Space is low (used > {$VFS.FS.PUSED.MAX.WARN:"{#FSNAME}"}%, total {{?last(//vfs.fs.dependent.size[{#FSNAME},total])/1024/1024/1024}.fmtnum(1)}GB)'
+                  opdata: 'Space used: {{ITEM.LASTVALUE1}.fmtnum(1)}%'
+                  priority: WARNING
+                  description: |
+                    The volume's space usage exceeds the `{$VFS.FS.PUSED.MAX.WARN:"{#FSNAME}"}%` limit.
+                    The trigger expression is based on the current used and maximum available spaces.
+                    Event name represents the total volume space, which can differ from the maximum available space, depending on the filesystem type.
+                  manual_close: 'YES'
+                  dependencies:
+                    - name: 'PVE: FS [{#FSNAME}]: Space is critically low'
+                      expression: 'min(/Proxmox VE by Zabbix agent/vfs.fs.dependent.size[{#FSNAME},pused],5m)>{$VFS.FS.PUSED.MAX.CRIT:"{#FSNAME}"}'
+                  tags:
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: capacity
+            - uuid: 240af540cb7b45f987e8b1c079d918b4
+              name: 'FS [{#FSNAME}]: Space: Total'
+              type: DEPENDENT
+              key: 'vfs.fs.dependent.size[{#FSNAME},total]'
+              delay: '0'
+              units: B
+              description: 'Total space expressed in bytes.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.bytes.total
+              master_item:
+                key: 'vfs.fs.dependent[{#FSNAME},data]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: filesystem
+                  value: '{#FSNAME}'
+                - tag: fstype
+                  value: '{#FSTYPE}'
+            - uuid: 357acba79ed74e29899961736d2c5953
+              name: 'FS [{#FSNAME}]: Space: Used'
+              type: DEPENDENT
+              key: 'vfs.fs.dependent.size[{#FSNAME},used]'
+              delay: '0'
+              units: B
+              description: 'Used storage expressed in bytes.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.bytes.used
+              master_item:
+                key: 'vfs.fs.dependent[{#FSNAME},data]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: filesystem
+                  value: '{#FSNAME}'
+                - tag: fstype
+                  value: '{#FSTYPE}'
+            - uuid: ef9275814d8a4256b7760eeba8f0a981
+              name: 'FS [{#FSNAME}]: Get data'
+              type: DEPENDENT
+              key: 'vfs.fs.dependent[{#FSNAME},data]'
+              delay: '0'
+              history: 1h
+              value_type: TEXT
+              trends: '0'
+              description: 'Intermediate data of `{#FSNAME}` filesystem.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.[?(@.fsname==''{#FSNAME}'')].first()'
+              master_item:
+                key: vfs.fs.get
+              tags:
+                - tag: component
+                  value: raw
+                - tag: component
+                  value: storage
+                - tag: filesystem
+                  value: '{#FSNAME}'
+                - tag: fstype
+                  value: '{#FSTYPE}'
+            - uuid: 3863362a00c74462a2da62030fa62395
+              name: 'FS [{#FSNAME}]: Option: Read-only'
+              type: DEPENDENT
+              key: 'vfs.fs.dependent[{#FSNAME},readonly]'
+              delay: '0'
+              description: 'The filesystem is mounted as read-only. It is available only for Zabbix agents 6.4 and higher.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.options
+                  error_handler: DISCARD_VALUE
+                - type: REGEX
+                  parameters:
+                    - '(?:^|,)ro\b'
+                    - '1'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+              master_item:
+                key: 'vfs.fs.dependent[{#FSNAME},data]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: filesystem
+                  value: '{#FSNAME}'
+                - tag: fstype
+                  value: '{#FSTYPE}'
+              trigger_prototypes:
+                - uuid: 1503dde806984d709b38ee5f34309ae6
+                  expression: 'last(/Proxmox VE by Zabbix agent/vfs.fs.dependent[{#FSNAME},readonly],#2)=0 and last(/Proxmox VE by Zabbix agent/vfs.fs.dependent[{#FSNAME},readonly])=1'
+                  recovery_mode: RECOVERY_EXPRESSION
+                  recovery_expression: 'last(/Proxmox VE by Zabbix agent/vfs.fs.dependent[{#FSNAME},readonly])=0'
+                  name: 'PVE: FS [{#FSNAME}]: Filesystem has become read-only'
+                  priority: AVERAGE
+                  description: 'The filesystem has become read-only, possibly due to an I/O error. Available only for Zabbix agents 6.4 and higher.'
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
+          graph_prototypes:
+            - uuid: 9e30dbf0be4a469bad229943903be893
+              name: 'FS [{#FSTYPE}({#FSNAME})]: Space usage graph, in % (relative to max available)'
+              width: '600'
+              height: '340'
+              ymin_type_1: FIXED
+              ymax_type_1: FIXED
+              graph_items:
+                - drawtype: FILLED_REGION
+                  color: F63100
+                  calc_fnc: ALL
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'vfs.fs.dependent.size[{#FSNAME},pused]'
+            - uuid: d658ea81de594bb5bbacfd066f39df94
+              name: 'FS [{#FSTYPE}({#FSNAME})]: Space utilization chart (relative to total)'
+              width: '600'
+              height: '340'
+              type: PIE
+              show_3d: 'YES'
+              graph_items:
+                - color: '787878'
+                  calc_fnc: LAST
+                  type: GRAPH_SUM
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'vfs.fs.dependent.size[{#FSNAME},total]'
+                - sortorder: '1'
+                  color: F63100
+                  calc_fnc: LAST
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'vfs.fs.dependent.size[{#FSNAME},used]'
+                - sortorder: '2'
+                  color: 199C09
+                  calc_fnc: LAST
+                  item:
+                    host: 'Proxmox VE by Zabbix agent'
+                    key: 'vfs.fs.dependent.size[{#FSNAME},free]'
+          master_item:
+            key: vfs.fs.get
+          lld_macro_paths:
+            - lld_macro: '{#FSNAME}'
+              path: $.fsname
+            - lld_macro: '{#FSTYPE}'
+              path: $.fstype
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var filesystems = JSON.parse(value);
+                  
+                  result = filesystems.map(function (filesystem) {
+                  	return {
+                  		'fsname': filesystem.fsname,
+                  		'fstype': filesystem.fstype
+                  	};
+                  });
+                  
+                  return JSON.stringify(result);
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          overrides:
+            - name: 'Skip metadata collection for dynamic FS'
+              step: '1'
+              filter:
+                conditions:
+                  - macro: '{#FSTYPE}'
+                    value: ^(btrfs|zfs)$
+                    formulaid: A
+              operations:
+                - operationobject: ITEM_PROTOTYPE
+                  operator: LIKE
+                  value: Inodes
+                  discover: NO_DISCOVER
+      tags:
+        - tag: class
+          value: os
+        - tag: target
+          value: linux
+      macros:
+        - macro: '{$AGENT.TIMEOUT}'
+          value: 3m
+          description: 'Timeout after which agent is considered unavailable. Works only for agents reachable from Zabbix server/proxy (passive mode).'
+        - macro: '{$CPU.UTIL.CRIT}'
+          value: '90'
+          description: 'Critical threshold of CPU utilization expressed in %.'
+        - macro: '{$IF.ERRORS.WARN}'
+          value: '2'
+          description: 'Warning threshold of error packet rate. Can be used with interface name as context.'
+        - macro: '{$IF.UTIL.MAX}'
+          value: '90'
+          description: 'Used as a threshold in the interface utilization trigger.'
+        - macro: '{$IFCONTROL}'
+          value: '1'
+          description: 'Link status trigger will be fired only for interfaces where the context macro equals "1".'
+        - macro: '{$KERNEL.MAXFILES.MIN}'
+          value: '256'
+        - macro: '{$KERNEL.MAXPROC.MIN}'
+          value: '1024'
+        - macro: '{$LOAD_AVG_PER_CPU.MAX.WARN}'
+          value: '1.5'
+          description: 'The CPU load per core is considered sustainable. If necessary, it can be tuned.'
+        - macro: '{$MEMORY.AVAILABLE.MIN}'
+          value: 20M
+          description: 'Used as a threshold in the available memory trigger.'
+        - macro: '{$MEMORY.UTIL.MAX}'
+          value: '90'
+          description: 'Used as a threshold in the memory utilization trigger.'
+        - macro: '{$PSI.MEM.FULL.AVG60.HIGH}'
+          value: '5'
+          description: 'PSI memory full avg60 threshold in % for the high trigger.'
+        - macro: '{$PSI.MEM.SOME.AVG60.WARN}'
+          value: '10'
+          description: 'PSI memory some avg60 threshold in % for the warning trigger.'
+        - macro: '{$NET.IF.IFNAME.MATCHES}'
+          value: '^.*$'
+          description: 'Used for network interface discovery. Can be overridden on the host or linked template level.'
+        - macro: '{$NET.IF.IFNAME.NOT_MATCHES}'
+          value: '(^Software Loopback Interface|^NULL[0-9.]*$|^[Ll]o[0-9.]*$|^[Ss]ystem$|^Nu[0-9.]*$|^veth[0-9A-z]+$|docker[0-9]+|br-[a-z0-9]{12})'
+          description: 'Filters out `loopbacks`, `nulls`, docker `veth` links and `docker0` bridge by default.'
+        - macro: '{$SWAP.IN.PAGES.HIGH}'
+          value: '2560'
+          description: 'Swap-in rate (pages/s, 4 KiB each) for the high trigger. 2560 = 10 MiB/s.'
+        - macro: '{$SWAP.IN.PAGES.WARN}'
+          value: '256'
+          description: 'Swap-in rate (pages/s, 4 KiB each) for the warning trigger. 256 = 1 MiB/s.'
+        - macro: '{$SWAP.PFREE.MIN.WARN}'
+          value: '0'
+          description: 'Minimum free swap in %. 0 disables the fill-level trigger: on PVE hosts swap filled with cold pages is normal. Use the swap-in and PSI triggers instead.'
+        - macro: '{$SYSTEM.FUZZYTIME.MAX}'
+          value: 5s
+          description: 'The upper threshold for difference of system time.'
+        - macro: '{$SYSTEM.FUZZYTIME.MIN}'
+          value: 3s
+          description: 'The lower threshold for difference of system time. Used in recovery expression to avoid trigger flapping.'
+        - macro: '{$VFS.DEV.DEVNAME.MATCHES}'
+          value: .+
+          description: 'Used for block device discovery. Can be overridden on the host or linked template level.'
+        - macro: '{$VFS.DEV.DEVNAME.NOT_MATCHES}'
+          value: '^(loop[0-9]*|sd[a-z][0-9]+|nbd[0-9]+|sr[0-9]+|fd[0-9]+|dm-[0-9]+|ram[0-9]+|ploop[a-z0-9]+|md[0-9]*|hcp[0-9]*|zram[0-9]*)'
+          description: 'Used for block device discovery. Can be overridden on the host or linked template level.'
+        - macro: '{$VFS.DEV.READ.AWAIT.WARN}'
+          value: '20'
+          description: 'The average response time (in ms) of disk read before the trigger fires.'
+        - macro: '{$VFS.DEV.WRITE.AWAIT.WARN}'
+          value: '20'
+          description: 'The average response time (in ms) of disk write before the trigger fires.'
+        - macro: '{$VFS.FS.FSNAME.MATCHES}'
+          value: .+
+          description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
+        - macro: '{$VFS.FS.FSNAME.NOT_MATCHES}'
+          value: ^(/dev|/sys|/run|/proc|.+/shm$)
+          description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
+        - macro: '{$VFS.FS.FSTYPE.MATCHES}'
+          value: ^(btrfs|ext2|ext3|ext4|reiser|xfs|ffs|ufs|jfs|jfs2|vxfs|hfs|apfs|refs|ntfs|fat32|zfs)$
+          description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
+        - macro: '{$VFS.FS.FSTYPE.NOT_MATCHES}'
+          value: ^\s$
+          description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
+        - macro: '{$VFS.FS.INODE.PFREE.MIN.CRIT}'
+          value: '10'
+          description: 'The critical threshold of the filesystem metadata utilization.'
+        - macro: '{$VFS.FS.INODE.PFREE.MIN.WARN}'
+          value: '20'
+          description: 'The warning threshold of the filesystem metadata utilization.'
+        - macro: '{$VFS.FS.PUSED.MAX.CRIT}'
+          value: '90'
+          description: 'The critical threshold of the filesystem utilization.'
+        - macro: '{$VFS.FS.PUSED.MAX.WARN}'
+          value: '80'
+          description: 'The warning threshold of the filesystem utilization.'
+      dashboards:
+        - uuid: fd89bf50b95a4d118541d43733babc54
+          name: Filesystems
+          pages:
+            - name: Overview
+              widgets:
+                - type: graphprototype
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '3'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: 'FS [{#FSTYPE}({#FSNAME})]: Space utilization chart (relative to total)'
+                    - type: STRING
+                      name: reference
+                      value: AAAEB
+                - type: graphprototype
+                  'y': '5'
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '1'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: 'FS [{#FSTYPE}({#FSNAME})]: Space usage graph, in % (relative to max available)'
+                    - type: STRING
+                      name: reference
+                      value: AAAEC
+        - uuid: cb3e8ebe69d94b57931c3cdb5333a172
+          name: 'Network interfaces'
+          pages:
+            - name: Overview
+              widgets:
+                - type: graphprototype
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '1'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: 'Interface {#IFNAME}: Network traffic'
+                    - type: STRING
+                      name: reference
+                      value: AAAAJ
+        - uuid: d536b777001445c39c90ed54a4e06c29
+          name: 'System performance'
+          pages:
+            - widgets:
+                - type: graph
+                  width: '36'
+                  height: '5'
+                  fields:
+                    - type: GRAPH
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: 'PVE: System load'
+                    - type: STRING
+                      name: reference
+                      value: AAAAA
+                - type: graph
+                  'y': '5'
+                  width: '36'
+                  height: '5'
+                  fields:
+                    - type: GRAPH
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: 'PVE: Memory usage'
+                    - type: STRING
+                      name: reference
+                      value: AAAAC
+                - type: graphprototype
+                  'y': '10'
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '3'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: 'FS [{#FSTYPE}({#FSNAME})]: Space utilization chart (relative to total)'
+                    - type: STRING
+                      name: reference
+                      value: AAAEA
+                - type: graphprototype
+                  'y': '15'
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '1'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: '{#DEVNAME}: Disk read/write rates'
+                    - type: STRING
+                      name: reference
+                      value: AAAAF
+                - type: graphprototype
+                  'y': '20'
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '1'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: '{#DEVNAME}: Disk average waiting time'
+                    - type: STRING
+                      name: reference
+                      value: AAAAG
+                - type: graphprototype
+                  'y': '25'
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '1'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: '{#DEVNAME}: Disk utilization and queue'
+                    - type: STRING
+                      name: reference
+                      value: AAAAH
+                - type: graphprototype
+                  'y': '30'
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '1'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: 'Interface {#IFNAME}: Network traffic'
+                    - type: STRING
+                      name: reference
+                      value: AAAAI
+                - type: graph
+                  x: '36'
+                  width: '36'
+                  height: '5'
+                  fields:
+                    - type: GRAPH
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: 'PVE: CPU usage'
+                    - type: STRING
+                      name: reference
+                      value: AAAAB
+                - type: graph
+                  x: '36'
+                  'y': '5'
+                  width: '36'
+                  height: '5'
+                  fields:
+                    - type: GRAPH
+                      name: graphid.0
+                      value:
+                        host: 'Proxmox VE by Zabbix agent'
+                        name: 'PVE: Swap usage'
+                    - type: STRING
+                      name: reference
+                      value: AAAAD
+      valuemaps:
+        - uuid: e6221487fb5848b299c9122019a778a9
+          name: ifOperStatus
+          mappings:
+            - value: '0'
+              newvalue: unknown
+            - value: '1'
+              newvalue: notpresent
+            - value: '2'
+              newvalue: down
+            - value: '3'
+              newvalue: lowerlayerdown
+            - value: '4'
+              newvalue: testing
+            - value: '5'
+              newvalue: dormant
+            - value: '6'
+              newvalue: up
+        - uuid: b5c8a4fe33e6498ca91e1afea5734fd5
+          name: 'Linux::Interface protocol types'
+          mappings:
+            - value: '0'
+              newvalue: 'from KA9Q: NET/ROM pseudo'
+            - value: '1'
+              newvalue: Ethernet
+            - value: '2'
+              newvalue: 'Experimental Ethernet'
+            - value: '3'
+              newvalue: 'AX.25 Level 2'
+            - value: '4'
+              newvalue: 'PROnet token ring'
+            - value: '5'
+              newvalue: Chaosnet
+            - value: '6'
+              newvalue: 'IEEE 802.2 Ethernet/TR/TB'
+            - value: '7'
+              newvalue: ARCnet
+            - value: '8'
+              newvalue: APPLEtalk
+            - value: '15'
+              newvalue: 'Frame Relay DLCI'
+            - value: '19'
+              newvalue: ATM
+            - value: '23'
+              newvalue: 'Metricom STRIP (new IANA id)'
+            - value: '24'
+              newvalue: 'IEEE 1394 IPv4 - RFC 2734'
+            - value: '27'
+              newvalue: EUI-64
+            - value: '32'
+              newvalue: InfiniBand
+            - value: '256'
+              newvalue: ARPHRD_SLIP
+            - value: '257'
+              newvalue: ARPHRD_CSLIP
+            - value: '258'
+              newvalue: ARPHRD_SLIP6
+            - value: '259'
+              newvalue: ARPHRD_CSLIP6
+            - value: '260'
+              newvalue: 'Notional KISS type'
+            - value: '264'
+              newvalue: ARPHRD_ADAPT
+            - value: '270'
+              newvalue: ARPHRD_ROSE
+            - value: '271'
+              newvalue: 'CCITT X.25'
+            - value: '272'
+              newvalue: 'Boards with X.25 in firmware'
+            - value: '280'
+              newvalue: 'Controller Area Network'
+            - value: '512'
+              newvalue: ARPHRD_PPP
+            - value: '513'
+              newvalue: 'Cisco HDLC'
+            - value: '516'
+              newvalue: LAPB
+            - value: '517'
+              newvalue: 'Digital''s DDCMP protocol'
+            - value: '518'
+              newvalue: 'Raw HDLC'
+            - value: '519'
+              newvalue: 'Raw IP'
+            - value: '768'
+              newvalue: 'IPIP tunnel'
+            - value: '769'
+              newvalue: 'IP6IP6 tunnel'
+            - value: '770'
+              newvalue: 'Frame Relay Access Device'
+            - value: '771'
+              newvalue: 'SKIP vif'
+            - value: '772'
+              newvalue: 'Loopback device'
+            - value: '773'
+              newvalue: 'Localtalk device'
+            - value: '774'
+              newvalue: 'Fiber Distributed Data Interface'
+            - value: '775'
+              newvalue: 'AP1000 BIF'
+            - value: '776'
+              newvalue: 'sit0 device - IPv6-in-IPv4'
+            - value: '777'
+              newvalue: 'IP over DDP tunneller'
+            - value: '778'
+              newvalue: 'GRE over IP'
+            - value: '779'
+              newvalue: 'PIMSM register interface'
+            - value: '780'
+              newvalue: 'High Performance Parallel Interface'
+            - value: '781'
+              newvalue: 'Nexus 64Mbps Ash'
+            - value: '782'
+              newvalue: 'Acorn Econet'
+            - value: '783'
+              newvalue: Linux-IrDA
+            - value: '784'
+              newvalue: 'Point to point fibrechannel'
+            - value: '785'
+              newvalue: 'Fibrechannel arbitrated loop'
+            - value: '786'
+              newvalue: 'Fibrechannel public loop'
+            - value: '787'
+              newvalue: 'Fibrechannel fabric'
+            - value: '800'
+              newvalue: 'Magic type ident for TR'
+            - value: '801'
+              newvalue: 'IEEE 802.11'
+            - value: '802'
+              newvalue: 'IEEE 802.11 + Prism2 header'
+            - value: '803'
+              newvalue: 'IEEE 802.11 + radiotap header'
+            - value: '804'
+              newvalue: ARPHRD_IEEE802154
+            - value: '805'
+              newvalue: 'IEEE 802.15.4 network monitor'
+            - value: '820'
+              newvalue: 'PhoNet media type'
+            - value: '821'
+              newvalue: 'PhoNet pipe header'
+            - value: '822'
+              newvalue: 'CAIF media type'
+            - value: '823'
+              newvalue: 'GRE over IPv6'
+            - value: '824'
+              newvalue: 'Netlink header'
+            - value: '825'
+              newvalue: 'IPv6 over LoWPAN'
+            - value: '826'
+              newvalue: 'Vsock monitor header'
+        - uuid: ee443b44904d418bb92220383ec382dd
+          name: zabbix.host.available
+          mappings:
+            - value: '0'
+              newvalue: 'not available'
+            - value: '1'
+              newvalue: available
+            - value: '2'
+              newvalue: unknown
+        - uuid: 91ed5620d07a405697fe44e28b983504
+          name: 'Zabbix agent ping status'
+          mappings:
+            - value: '1'
+              newvalue: Up
+  triggers:
+    - uuid: 0702f4df3d414cdab15d0613612e45e2
+      expression: 'last(/Proxmox VE by Zabbix agent/proc.num)/last(/Proxmox VE by Zabbix agent/kernel.maxproc)*100>80'
+      name: 'PVE: Getting closer to process limit'
+      event_name: 'PVE: Getting closer to process limit (over 80% used)'
+      opdata: '{ITEM.LASTVALUE1} active, {ITEM.LASTVALUE2} limit.'
+      priority: WARNING
+      tags:
+        - tag: scope
+          value: performance
+    - uuid: 7743545b1e714bbc96b98b7cfa4c347e
+      expression: 'max(/Proxmox VE by Zabbix agent/system.swap.size[,pfree],5m)<{$SWAP.PFREE.MIN.WARN} and last(/Proxmox VE by Zabbix agent/system.swap.size[,total])>0'
+      name: 'PVE: High swap space usage'
+      event_name: 'PVE: High swap space usage (less than {$SWAP.PFREE.MIN.WARN}% free)'
+      opdata: 'Free: {ITEM.LASTVALUE1}, total: {ITEM.LASTVALUE2}'
+      priority: WARNING
+      description: 'Disabled by default via {$SWAP.PFREE.MIN.WARN}=0. Swap fill level is not meaningful on PVE hosts; see the swap-in and PSI triggers.'
+      dependencies:
+        - name: 'PVE: High memory utilization'
+          expression: 'min(/Proxmox VE by Zabbix agent/vm.memory.utilization,5m)>{$MEMORY.UTIL.MAX}'
+        - name: 'PVE: Lack of available memory'
+          expression: 'max(/Proxmox VE by Zabbix agent/vm.memory.size[available],5m)<{$MEMORY.AVAILABLE.MIN} and last(/Proxmox VE by Zabbix agent/vm.memory.size[total])>0'
+      tags:
+        - tag: scope
+          value: capacity
+    - uuid: f35b68eead4f44458752b545579b2d4b
+      expression: 'max(/Proxmox VE by Zabbix agent/vm.memory.size[available],5m)<{$MEMORY.AVAILABLE.MIN} and last(/Proxmox VE by Zabbix agent/vm.memory.size[total])>0'
+      name: 'PVE: Lack of available memory'
+      event_name: 'PVE: Lack of available memory (<{$MEMORY.AVAILABLE.MIN} of {ITEM.VALUE2})'
+      opdata: 'Available: {ITEM.LASTVALUE1}, total: {ITEM.LASTVALUE2}'
+      priority: AVERAGE
+      description: 'The system is running out of memory.'
+      tags:
+        - tag: scope
+          value: capacity
+        - tag: scope
+          value: performance
+    - uuid: 3a1380f757f848c1ac7eec72312fe703
+      expression: |
+        min(/Proxmox VE by Zabbix agent/system.cpu.load[all,avg1],5m)/last(/Proxmox VE by Zabbix agent/system.cpu.num)>{$LOAD_AVG_PER_CPU.MAX.WARN}
+        and last(/Proxmox VE by Zabbix agent/system.cpu.load[all,avg5])>0
+        and last(/Proxmox VE by Zabbix agent/system.cpu.load[all,avg15])>0
+      name: 'PVE: Load average is too high'
+      event_name: 'PVE: Load average is too high (per CPU load over {$LOAD_AVG_PER_CPU.MAX.WARN} for 5m)'
+      opdata: 'Load averages(1m 5m 15m): ({ITEM.LASTVALUE1} {ITEM.LASTVALUE3} {ITEM.LASTVALUE4}), # of CPUs: {ITEM.LASTVALUE2}'
+      priority: AVERAGE
+      description: 'The load average per CPU is too high. The system may be slow to respond.'
+      tags:
+        - tag: scope
+          value: capacity
+        - tag: scope
+          value: performance
+  graphs:
+    - uuid: 8d9d78acf1dd45509f0ce51f06cdfb2a
+      name: 'PVE: CPU jumps'
+      graph_items:
+        - color: 199C0D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: system.cpu.switches
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: system.cpu.intr
+    - uuid: 41d0e7c0085e4e3ab441d9ffc41ff3e1
+      name: 'PVE: CPU usage'
+      type: STACKED
+      ymin_type_1: FIXED
+      ymax_type_1: FIXED
+      graph_items:
+        - color: 199C0D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.util[,system]'
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.util[,user]'
+        - sortorder: '2'
+          color: 00611C
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.util[,nice]'
+        - sortorder: '3'
+          color: F7941D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.util[,iowait]'
+        - sortorder: '4'
+          color: FC6EA3
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.util[,steal]'
+        - sortorder: '5'
+          color: 6C59DC
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.util[,interrupt]'
+        - sortorder: '6'
+          color: C7A72D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.util[,softirq]'
+        - sortorder: '7'
+          color: BA2A5D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.util[,guest]'
+        - sortorder: '8'
+          color: F230E0
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.util[,guest_nice]'
+    - uuid: 713bf9decf5d4619b0084e5a8c3ab696
+      name: 'PVE: CPU utilization'
+      ymin_type_1: FIXED
+      ymax_type_1: FIXED
+      graph_items:
+        - drawtype: GRADIENT_LINE
+          color: 199C0D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: system.cpu.util
+    - uuid: b9e213d09ab3430cb5b04edc563a60f4
+      name: 'PVE: Memory usage'
+      ymin_type_1: FIXED
+      graph_items:
+        - drawtype: BOLD_LINE
+          color: 199C0D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'vm.memory.size[total]'
+        - sortorder: '1'
+          drawtype: GRADIENT_LINE
+          color: F63100
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'vm.memory.size[available]'
+    - uuid: 727291edb56d4e2b9e7e9f9b392a3470
+      name: 'PVE: Memory utilization'
+      ymin_type_1: FIXED
+      ymax_type_1: FIXED
+      graph_items:
+        - drawtype: GRADIENT_LINE
+          color: 199C0D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: vm.memory.utilization
+    - uuid: fda1dd3beea847058f7e2c39453d3cf6
+      name: 'PVE: Processes'
+      graph_items:
+        - color: 199C0D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: proc.num
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'proc.num[,,run]'
+    - uuid: ce2df529dba8401c874b44b25a5fffc7
+      name: 'PVE: Swap usage'
+      graph_items:
+        - color: 199C0D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.swap.size[,free]'
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.swap.size[,total]'
+    - uuid: 6e02169a8414449a9bf06615aefc913e
+      name: 'PVE: Swap activity'
+      graph_items:
+        - color: F63100
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.swap.in[,pages]'
+        - sortorder: '1'
+          color: 199C0D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.swap.out[,pages]'
+    - uuid: e5720b84b1634bcb86a364f7a29060cd
+      name: 'PVE: Memory pressure (PSI)'
+      graph_items:
+        - color: F7941D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: psi.memory.some.avg60
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: psi.memory.full.avg60
+    - uuid: 7686c945cae84416827d99aed5ceaf7f
+      name: 'PVE: System load'
+      ymin_type_1: FIXED
+      graph_items:
+        - color: 199C0D
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.load[all,avg1]'
+        - sortorder: '1'
+          color: F63100
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.load[all,avg5]'
+        - sortorder: '2'
+          color: 00611C
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: 'system.cpu.load[all,avg15]'
+        - sortorder: '3'
+          color: F7941D
+          yaxisside: RIGHT
+          item:
+            host: 'Proxmox VE by Zabbix agent'
+            key: system.cpu.num
