@@ -346,8 +346,8 @@ zabbix_export:
             - type: CHECK_NOT_SUPPORTED
               parameters:
                 - '-1'
-              error_handler: CUSTOM_ERROR
-              error_handler_params: 'Could not get data.'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '{"ocs":{"meta":{"status":"failure","statuscode":999,"message":"Unknown error"},"data":{"message":"Unknown error"}}}'
           timeout: 10s
           url: '{$NEXTCLOUD.SCHEMA}://{$NEXTCLOUD.ADDRESS}/ocs/v2.php/apps/serverinfo/api/v1/info'
           query_fields:
@@ -518,7 +518,7 @@ zabbix_export:
           type: DEPENDENT
           key: nextcloud.serverinfo.php.memory.pused
           units: '%'
-          description: 'PHP memory used percentage'
+          description: 'PHP OPcache memory used, in percent.'
           preprocessing:
             - type: JAVASCRIPT
               parameters:
@@ -538,10 +538,11 @@ zabbix_export:
                   }
                   
                   var data = JSON.parse(value),
-                  	php_total = getField(data,'ocs.data.server.php.memory_limit'),
-                  	php_free = getField(data,'ocs.data.server.php.opcache.memory_usage.used_memory');
+                  	php_used = getField(data,'ocs.data.server.php.opcache.memory_usage.used_memory'),
+                  	php_free = getField(data,'ocs.data.server.php.opcache.memory_usage.free_memory'),
+                  	php_wasted = getField(data,'ocs.data.server.php.opcache.memory_usage.wasted_memory');
                   
-                  return Math.ceil(php_free / php_total * 100);
+                  return Math.ceil(php_used / (php_used + php_free + php_wasted) * 100);
             - type: DISCARD_UNCHANGED_HEARTBEAT
               parameters:
                 - 1h
@@ -667,6 +668,24 @@ zabbix_export:
               tags:
                 - tag: scope
                   value: notice
+        - uuid: 17f857846d8c46d2ba4ca2e4128d9e33
+          name: 'Shares, total'
+          type: DEPENDENT
+          key: nextcloud.serverinfo.shares.num_shares
+          description: 'The total number of shares.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.ocs.data.nextcloud.shares.num_shares
+              error_handler: DISCARD_VALUE
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: nextcloud.serverinfo.get_data
+          tags:
+            - tag: component
+              value: application
         - uuid: e02be7c876e8452bbf3722038bac9634
           name: 'Server information status'
           type: DEPENDENT
@@ -695,6 +714,24 @@ zabbix_export:
               tags:
                 - tag: scope
                   value: availability
+        - uuid: 24eab84ff6374cbab61dcc7f8709aa6d
+          name: 'Files, total'
+          type: DEPENDENT
+          key: nextcloud.serverinfo.storage.num_files
+          description: 'The total number of files.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.ocs.data.nextcloud.storage.num_files
+              error_handler: DISCARD_VALUE
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: nextcloud.serverinfo.get_data
+          tags:
+            - tag: component
+              value: storage
         - uuid: 2551bef7fa0f4ee0acbfd6bd0c90ef76
           name: 'Swap free'
           type: DEPENDENT
@@ -985,7 +1022,7 @@ zabbix_export:
                       var data = JSON.parse(value),
                       	lastlogin = getField(data,'ocs.data.lastLogin');
                       
-                      if (lastlogin === '0')
+                      if (lastlogin === 0)
                       	return -1
                       
                       return Math.floor((Date.now() - lastlogin) / 1000 / 86400);
