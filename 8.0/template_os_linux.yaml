@@ -1786,7 +1786,7 @@ zabbix_export:
             label: 'Filter for network interface by name (exclude)'
             description: 'Filters out `loopbacks`, `nulls`, docker `veth` links and `docker0` bridge by default.'
         - macro: '{$SWAP.PFREE.MIN.WARN}'
-          value: '50'
+          value: '25'
           description: 'The warning threshold of the minimum free swap.'
           config:
             type: TEXT
@@ -1796,7 +1796,7 @@ zabbix_export:
             description: 'Warning threshold of the minimum free swap. In the range from 0 to 100 inclusive.'
             regex: '^-?([0-9]+|(([0-9]+)\.([0-9]+)))$'
         - macro: '{$SYSTEM.FUZZYTIME.MAX}'
-          value: 60s
+          value: 5s
           description: 'The upper threshold for difference of system time.'
           config:
             type: TEXT
