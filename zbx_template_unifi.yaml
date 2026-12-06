@@ -132,6 +132,22 @@ zabbix_export:
                   value: Uptime
                 - tag: Symptom
                   value: Stability
+            - uuid: 633309d329b44b8d8aa5743a94f81250
+              expression: 'nodata(/UniFi Firewall/system.uptime,{$UNIFI_NODATA_TIMEOUT})=1'
+              name: 'UniFi: No SNMP data collection'
+              event_name: 'UniFi: No SNMP data collection (no data for {$UNIFI_NODATA_TIMEOUT})'
+              priority: AVERAGE
+              description: |
+                No sysUpTime value has been received for {$UNIFI_NODATA_TIMEOUT}, so SNMP polling of this device has stopped.
+                Check the item error in Latest data. With SNMPv3, a restart of the device's SNMP agent can leave the Zabbix server or proxy with stale engine boots/time; run "zabbix_server -R snmp_cache_reload" (or zabbix_proxy) to clear it.
+              manual_close: 'YES'
+              tags:
+                - tag: Component
+                  value: System
+                - tag: Metrics
+                  value: Availability
+                - tag: Symptom
+                  value: NoData
         - uuid: 88e56781c59c4534b34535e5118b3c37
           name: 'CPU utilization'
           type: SNMP_AGENT
@@ -2782,6 +2798,71 @@ zabbix_export:
                   item:
                     host: 'UniFi Firewall'
                     key: 'unifi.xint.extended.errors.out["{#IFDESCR}"]'
+        - uuid: 81ebed8b9d7344c1afb3c6259cc7bf80
+          name: 'Interfaces (Fast poll)'
+          type: SNMP_AGENT
+          snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.2.2.1.2]'
+          key: unifi.fastif.discovery
+          delay: 1h
+          filter:
+            conditions:
+              - macro: '{#IFDESCR}'
+                value: '{$UNIFI_FAST_POLL_IF_MATCHES}'
+                formulaid: A
+          description: 'Discovers interfaces whose ifDescr matches {$UNIFI_FAST_POLL_IF_MATCHES} and polls their 64-bit traffic counters every {$UNIFI_FAST_POLL_DELAY}, for live views such as gauges. Nothing is discovered by default; set the macro on the host to a regex such as ^vti64$ or ^(vti64|eth8)$. History is kept for 7 days and no trends are stored.'
+          item_prototypes:
+            - uuid: 13c4734e7f5b4a609926a9f2968d9cec
+              name: 'Interface {#IFDESCR}: Bits received (fast)'
+              type: SNMP_AGENT
+              snmp_oid: '1.3.6.1.2.1.31.1.1.1.6.{#SNMPINDEX}'
+              key: 'unifi.fastif.in.bytes["{#IFDESCR}"]'
+              delay: '{$UNIFI_FAST_POLL_DELAY}'
+              history: 7d
+              trends: '0'
+              units: bps
+              description: 'Inbound traffic on {#IFDESCR} from ifHCInOctets, polled every {$UNIFI_FAST_POLL_DELAY}.'
+              preprocessing:
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+                - type: MULTIPLIER
+                  parameters:
+                    - '8'
+              tags:
+                - tag: Component
+                  value: Interface
+                - tag: Interface
+                  value: FastPoll
+                - tag: Metrics
+                  value: Traffic
+                - tag: Name
+                  value: '{#IFDESCR}'
+            - uuid: 22ff06592b8644a2a1e0e969bab17eac
+              name: 'Interface {#IFDESCR}: Bits sent (fast)'
+              type: SNMP_AGENT
+              snmp_oid: '1.3.6.1.2.1.31.1.1.1.10.{#SNMPINDEX}'
+              key: 'unifi.fastif.out.bytes["{#IFDESCR}"]'
+              delay: '{$UNIFI_FAST_POLL_DELAY}'
+              history: 7d
+              trends: '0'
+              units: bps
+              description: 'Outbound traffic on {#IFDESCR} from ifHCOutOctets, polled every {$UNIFI_FAST_POLL_DELAY}.'
+              preprocessing:
+                - type: CHANGE_PER_SECOND
+                  parameters:
+                    - ''
+                - type: MULTIPLIER
+                  parameters:
+                    - '8'
+              tags:
+                - tag: Component
+                  value: Interface
+                - tag: Interface
+                  value: FastPoll
+                - tag: Metrics
+                  value: Traffic
+                - tag: Name
+                  value: '{#IFDESCR}'
       tags:
         - tag: Author
           value: 'Simon Jackson'
@@ -2791,12 +2872,21 @@ zabbix_export:
         - macro: '{$UNIFI_CPU_UTIL_MAX}'
           value: '90'
           description: 'Maximum allowed CPU usage (%) before raising warning.'
+        - macro: '{$UNIFI_FAST_POLL_DELAY}'
+          value: 10s
+          description: 'Polling interval for the fast-poll traffic items. Keep it at 5s or more: the device refreshes its interface counters only every 1-2 seconds.'
+        - macro: '{$UNIFI_FAST_POLL_IF_MATCHES}'
+          value: CHANGE_IF_NEEDED
+          description: 'Regex of interface names (ifDescr) that get fast-poll traffic items, e.g. ^vti64$ or ^(vti64|eth8)$. The default matches nothing.'
         - macro: '{$UNIFI_INTERFACE_ERROR_THRESHOLD}'
           value: '10'
           description: 'Interface {#IFDESCR} is experiencing a high number of SEND errors. This may indicate bad cabling, duplex mismatch, or hardware issues.'
         - macro: '{$UNIFI_MEMORY_USED_MAX}'
           value: '95'
           description: 'Threshold for raising memory usage alerts.'
+        - macro: '{$UNIFI_NODATA_TIMEOUT}'
+          value: 30m
+          description: 'Time without any sysUpTime value before "No SNMP data collection" fires. System uptime is polled every 5m.'
         - macro: '{$UNIFI_PROCESS_MAX}'
           value: '10'
           description: 'Fallback maximum process count if no specific override is defined.'
