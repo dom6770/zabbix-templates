@@ -1,0 +1,149 @@
+zabbix_export:
+  version: '8.0'
+  template_groups:
+    - uuid: c1a06a857e97470cbbc208d39159382e
+      name: Templates/Applications
+  templates:
+    - uuid: b779f9b9d4e04e709b6fb661a9cfa456
+      template: 'Website Certificate Monitor'
+      name: 'Website Certificate Monitor'
+      description: |
+        Monitor web certificates for multiple websites from a single Zabbix Agent 2 host.
+        Configuration:
+          1. Apply this template to a host that runs Zabbix Agent 2.
+          2. Override the {$CERT.TARGETS} macro on the host with your list of websites.
+          3. Discovery runs every hour — new entries appear within one collection cycle.
+        Macro format (JSON array):
+          [{"{#HOST}":"example.com","{#PORT}":"443","{#IPADDR}":""},
+           {"{#HOST}":"internal.site","{#PORT}":"8443","{#IPADDR}":"192.168.1.10"}]
+        {#IPADDR} is optional. Leave it empty to resolve {#HOST} via DNS.
+        Set it to an IP if you want to check a cert on a specific address (e.g. pre-deployment).
+      groups:
+        - name: Templates/Applications
+      discovery_rules:
+        - uuid: c176e87a67e5476c96c219076139a68f
+          name: 'Web Certificate Targets'
+          type: SCRIPT
+          key: web.certificate.targets
+          delay: 1h
+          params: 'return ''{$CERT.TARGETS}'';'
+          lifetime: 30d
+          item_prototypes:
+            - uuid: e63bbfb5aa3b49b2964ea38ae036ecce
+              name: '{#HOST}(:{#PORT}): Expiration Date'
+              type: DEPENDENT
+              key: 'cert.not_after[{#HOST}:{#PORT}]'
+              history: 90d
+              trends: 90d
+              units: unixtime
+              description: 'Timestamp when the certificate expires. 90-day trend retention lets you see renewal history.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.x509.not_after.timestamp
+              master_item:
+                key: 'web.certificate.get[{#HOST},{#PORT},{#IPADDR}]'
+              tags:
+                - tag: component
+                  value: cert
+              trigger_prototypes:
+                - uuid: f7e22004f71f4e7b89237a7d6f9e9b0b
+                  expression: '(last(/Website Certificate Monitor/cert.not_after[{#HOST}:{#PORT}]) - now()) / 86400 < {$CERT.EXPIRY.CRIT}'
+                  name: '{#HOST}(:{#PORT}): Certificate critically close to expiry'
+                  event_name: 'Certificate on {#HOST}:{#PORT} expires in less than {$CERT.EXPIRY.CRIT} days'
+                  priority: HIGH
+                  description: 'The certificate is about to expire. Renew immediately to avoid a service outage.'
+                  dependencies:
+                    - name: '{#HOST}(:{#PORT}): Certificate is invalid'
+                      expression: 'find(/Website Certificate Monitor/cert.validation[{#HOST}:{#PORT}],,"like","invalid")=1'
+                  tags:
+                    - tag: scope
+                      value: security
+                - uuid: a928d39948914f62a9770fa331b17d12
+                  expression: '(last(/Website Certificate Monitor/cert.not_after[{#HOST}:{#PORT}]) - now()) / 86400 < {$CERT.EXPIRY.WARN}'
+                  name: '{#HOST}(:{#PORT}): Certificate expires soon'
+                  event_name: 'Certificate on {#HOST}:{#PORT} expires in less than {$CERT.EXPIRY.WARN} days'
+                  priority: WARNING
+                  description: 'The certificate is nearing expiry. Schedule a renewal before users are impacted.'
+                  dependencies:
+                    - name: '{#HOST}(:{#PORT}): Certificate is invalid'
+                      expression: 'find(/Website Certificate Monitor/cert.validation[{#HOST}:{#PORT}],,"like","invalid")=1'
+                  tags:
+                    - tag: scope
+                      value: notice
+            - uuid: d8a72f60073046c28040e778c1ff4dfe
+              name: '{#HOST}(:{#PORT}): Fingerprint'
+              type: DEPENDENT
+              key: 'cert.sha1_fingerprint[{#HOST}:{#PORT}]'
+              history: 90d
+              value_type: CHAR
+              description: 'SHA-1 fingerprint of the certificate. A change may indicate a planned renewal or a security incident.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.sha1_fingerprint
+              master_item:
+                key: 'web.certificate.get[{#HOST},{#PORT},{#IPADDR}]'
+              tags:
+                - tag: component
+                  value: cert
+              trigger_prototypes:
+                - uuid: 26fdfddb5283466ab7a23f9c2dfb0707
+                  expression: 'last(/Website Certificate Monitor/cert.sha1_fingerprint[{#HOST}:{#PORT}]) <> last(/Website Certificate Monitor/cert.sha1_fingerprint[{#HOST}:{#PORT}],#2)'
+                  name: '{#HOST}(:{#PORT}): Certificate fingerprint changed'
+                  event_name: 'Certificate fingerprint changed on {#HOST}:{#PORT} (new: {ITEM.VALUE})'
+                  priority: INFO
+                  description: |
+                    The certificate fingerprint has changed. This is expected after a planned renewal — acknowledge to close.
+                    If you did not renew the certificate, investigate immediately for potential tampering or a MITM attack.
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: notice
+            - uuid: b2d5ce804fe44130b455d270a59e8a59
+              name: '{#HOST}(:{#PORT}): Validation'
+              type: DEPENDENT
+              key: 'cert.validation[{#HOST}:{#PORT}]'
+              history: 7d
+              value_type: CHAR
+              description: 'Validation result: valid / invalid / valid-but-self-signed.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.result.value
+              master_item:
+                key: 'web.certificate.get[{#HOST},{#PORT},{#IPADDR}]'
+              tags:
+                - tag: component
+                  value: cert
+              trigger_prototypes:
+                - uuid: 60877a5eabdf4d0394b6be6c3eb73744
+                  expression: 'find(/Website Certificate Monitor/cert.validation[{#HOST}:{#PORT}],,"like","invalid")=1'
+                  name: '{#HOST}(:{#PORT}): Certificate is invalid'
+                  priority: HIGH
+                  description: 'The certificate is expired, self-signed, or issued for a different domain.'
+                  tags:
+                    - tag: scope
+                      value: security
+            - uuid: d1ee40c1bb8b499d9d7a1af06f571add
+              name: '{#HOST}:{#PORT}'
+              key: 'web.certificate.get[{#HOST},{#PORT},{#IPADDR}]'
+              delay: 1h
+              history: 7d
+              value_type: TEXT
+              description: |
+                Raw certificate data in JSON format, collected by Zabbix Agent 2.
+                Master item — all other certificate items depend on it.
+              tags:
+                - tag: component
+                  value: cert
+      macros:
+        - macro: '{$CERT.EXPIRY.CRIT}'
+          value: '7'
+          description: 'Days before certificate expiry to raise a HIGH alert. Should be less than {$CERT.EXPIRY.WARN}.'
+        - macro: '{$CERT.EXPIRY.WARN}'
+          value: '14'
+          description: 'Days before certificate expiry to raise a WARNING alert.'
+        - macro: '{$CERT.TARGETS}'
+          value: '[{"{#HOST}":"example.com","{#PORT}":"443","{#IPADDR}":""},{"{#HOST}":"another.example.com","{#PORT}":"443","{#IPADDR}":""}]'
+          description: 'JSON array of targets to monitor. Each entry requires {#HOST} and {#PORT}. {#IPADDR} is optional — omit or leave empty to resolve {#HOST} via DNS. Override this macro on the host to customize the list per host.'
