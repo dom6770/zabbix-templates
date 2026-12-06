@@ -1,0 +1,171 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: c1a06a857e97470cbbc208d39159382e
+      name: Templates/Applications
+  templates:
+    - uuid: ae6521b15de248a8885c774cade839a3
+      template: 'SMTP certificates by external script'
+      name: 'SMTP certificates by external script'
+      description: |
+        Monitors TLS/SSL certificates on SMTP servers using an external Python script (smtp_cert.py).
+        
+        Supports:
+          - Direct TLS / SMTPS (port 465) — set {#TLSMODE} = tls
+          - STARTTLS upgrade (ports 25, 587)  — set {#TLSMODE} = starttls
+        
+        The script (smtp_cert.py) must be placed in the Zabbix ExternalScripts directory
+        on the Zabbix server or proxy that monitors the host.
+        
+        Configure targets via the {$SMTP_CERTIFICATE_TARGETS_LIST} macro using the
+        standard Zabbix LLD JSON format (see macro description for an example).
+      groups:
+        - name: Templates/Applications
+      items:
+        - uuid: 78601f0fd12c419b8e61b25b955c8910
+          name: 'SMTP certificate targets list'
+          type: CALCULATED
+          key: smtp.targets.list
+          delay: 1d
+          history: 7d
+          value_type: TEXT
+          trends: '0'
+          params: '"{$SMTP_CERTIFICATE_TARGETS_LIST}"'
+          description: 'Stores the JSON string containing all SMTP targets to scan. Value is read from the {$SMTP_CERTIFICATE_TARGETS_LIST} macro.'
+      discovery_rules:
+        - uuid: a1340a23bead4b44a1260332070044c1
+          name: 'SMTP certificate discovery'
+          type: DEPENDENT
+          key: smtp.local.targets.list
+          delay: '0'
+          lifetime_type: DELETE_IMMEDIATELY
+          lifetime: '0'
+          item_prototypes:
+            - uuid: 612e5ea4cfe64111aa12c0c297e42cc2
+              name: 'SMTP [{#CMNAME}:{#PORT}]: Certificate expiry date'
+              type: DEPENDENT
+              key: 'smtp.cert.not_after[{#CMNAME}:{#PORT}]'
+              delay: '0'
+              history: 7d
+              trends: 7d
+              units: unixtime
+              description: 'The date on which the SMTP server certificate validity period ends.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.x509.not_after.timestamp
+              master_item:
+                key: 'smtp_cert.py[{#CMNAME},{#PORT},{#IPADDR},{#TLSMODE}]'
+              tags:
+                - tag: component
+                  value: cert
+              trigger_prototypes:
+                - uuid: 87f08614ce2c45c4bacb5bfecdcaf046
+                  expression: '(last(/SMTP certificates by external script/smtp.cert.not_after[{#CMNAME}:{#PORT}]) - now()) / 86400 < {$CERT.EXPIRY.WARN}'
+                  name: 'Cert: SMTP [{#CMNAME}:{#PORT}]: Certificate expires soon'
+                  event_name: 'Cert: SMTP [{#CMNAME}:{#PORT}]: Certificate expires soon (less than {$CERT.EXPIRY.WARN} days)'
+                  priority: WARNING
+                  description: 'The SMTP server SSL certificate should be renewed or it will become untrusted.'
+                  dependencies:
+                    - name: 'Cert: SMTP [{#CMNAME}:{#PORT}]: Certificate is invalid'
+                      expression: 'find(/SMTP certificates by external script/smtp.cert.validation[{#CMNAME}:{#PORT}],,"like","invalid")=1'
+                  tags:
+                    - tag: scope
+                      value: notice
+            - uuid: 9ebb5d518cd34ca3962a5e9793c265d8
+              name: 'SMTP [{#CMNAME}:{#PORT}]: Certificate fingerprint (SHA-1)'
+              type: DEPENDENT
+              key: 'smtp.cert.sha1_fingerprint[{#CMNAME}:{#PORT}]'
+              delay: '0'
+              history: 7d
+              value_type: CHAR
+              trends: '0'
+              description: 'The certificate SHA-1 fingerprint (thumbprint). Changes here may indicate certificate renewal or — if unexpected — a security event.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.sha1_fingerprint
+              master_item:
+                key: 'smtp_cert.py[{#CMNAME},{#PORT},{#IPADDR},{#TLSMODE}]'
+              tags:
+                - tag: component
+                  value: cert
+              trigger_prototypes:
+                - uuid: 211e2462b0924003b4e6cbfd9954c5cf
+                  expression: 'last(/SMTP certificates by external script/smtp.cert.sha1_fingerprint[{#CMNAME}:{#PORT}])<>last(/SMTP certificates by external script/smtp.cert.sha1_fingerprint[{#CMNAME}:{#PORT}],#2)'
+                  name: 'Cert: SMTP [{#CMNAME}:{#PORT}]: Certificate fingerprint changed'
+                  event_name: 'Cert: SMTP [{#CMNAME}:{#PORT}]: Certificate fingerprint changed (new value: {ITEM.VALUE})'
+                  priority: INFO
+                  description: |
+                    The SHA-1 fingerprint of the SMTP server certificate has changed.
+                    If you did not renew or update the certificate, investigate immediately — it may indicate a compromised certificate.
+                    Acknowledge to close the problem manually.
+                    Note: some servers rotate certificates transparently; in that case this trigger may produce a false positive and can be disabled.
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: notice
+            - uuid: 0d2b9a4b6c0345e1ad4ce3eff80d59bb
+              name: 'SMTP [{#CMNAME}:{#PORT}]: Certificate validation status'
+              type: DEPENDENT
+              key: 'smtp.cert.validation[{#CMNAME}:{#PORT}]'
+              delay: '0'
+              history: 7d
+              value_type: CHAR
+              trends: '0'
+              description: 'The certificate validation result. Possible values: valid / invalid / valid-but-self-signed'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.result.value
+              master_item:
+                key: 'smtp_cert.py[{#CMNAME},{#PORT},{#IPADDR},{#TLSMODE}]'
+              tags:
+                - tag: component
+                  value: cert
+              trigger_prototypes:
+                - uuid: bf84c034b6254455954d3285b45bac38
+                  expression: 'find(/SMTP certificates by external script/smtp.cert.validation[{#CMNAME}:{#PORT}],,"like","invalid")=1'
+                  name: 'Cert: SMTP [{#CMNAME}:{#PORT}]: Certificate is invalid'
+                  priority: HIGH
+                  description: 'The SMTP server certificate is invalid — it may be expired, use a mismatched hostname, or be issued by an untrusted CA.'
+                  tags:
+                    - tag: scope
+                      value: security
+            - uuid: 305994c7c34e493fa05e85f15ef58654
+              name: 'SMTP [{#CMNAME}:{#PORT}]: Certificate'
+              type: EXTERNAL
+              key: 'smtp_cert.py[{#CMNAME},{#PORT},{#IPADDR},{#TLSMODE}]'
+              delay: 1h
+              history: 7d
+              value_type: TEXT
+              trends: '0'
+              description: |
+                Raw certificate data as JSON, fetched by the smtp_cert.py external script.
+                Parameters:
+                  {#CMNAME}  — SMTP server hostname (also used for SNI)
+                  {#PORT}    — TCP port
+                  {#IPADDR}  — IP address to connect to (empty = use hostname)
+                  {#TLSMODE} — 'tls' for direct SMTPS or 'starttls' for EHLO upgrade
+          master_item:
+            key: smtp.targets.list
+      macros:
+        - macro: '{$CERT.EXPIRY.WARN}'
+          value: '14'
+          description: 'Number of days before certificate expiry to raise a warning trigger.'
+        - macro: '{$SMTP_CERTIFICATE_TARGETS_LIST}'
+          value: '{"data":[{ "{#CMNAME}":"mail.example.com", "{#PORT}":"465", "{#IPADDR}":"", "{#TLSMODE}":"tls"}, { "{#CMNAME}":"smtp.example.com", "{#PORT}":"587", "{#IPADDR}":"", "{#TLSMODE}":"starttls"}]}'
+          description: |
+            JSON array of SMTP servers to monitor, in standard Zabbix LLD format.
+            
+            Required fields per entry:
+              {#CMNAME}  — SMTP server hostname (used for SNI and connection)
+              {#PORT}    — TCP port (e.g. 465 for SMTPS, 587 or 25 for STARTTLS)
+              {#IPADDR}  — IP address to connect to; leave empty to resolve hostname via DNS
+              {#TLSMODE} — 'tls' (direct SMTPS, port 465) or 'starttls' (EHLO+STARTTLS, ports 25/587)
+            
+            Example value:
+            {"data":[
+              { "{#CMNAME}":"mail.example.com", "{#PORT}":"465", "{#IPADDR}":"", "{#TLSMODE}":"tls" },
+              { "{#CMNAME}":"smtp.example.com", "{#PORT}":"587", "{#IPADDR}":"", "{#TLSMODE}":"starttls" }
+            ]}

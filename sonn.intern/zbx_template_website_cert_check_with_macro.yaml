@@ -1,0 +1,155 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: c1a06a857e97470cbbc208d39159382e
+      name: Templates/Applications
+  templates:
+    - uuid: 28c64461782f42938780ad2c24e503f7
+      template: 'Website certificate check with macro'
+      name: 'Website certificate check with macro'
+      description: 'The template to monitor TLS/SSL certificate on the website by Zabbix agent 2.'
+      groups:
+        - name: Templates/Applications
+      items:
+        - uuid: 13e33ff4caa64fed9b5ff506bcbdbc59
+          name: 'Get certificate targets'
+          type: CALCULATED
+          key: targets.list
+          delay: 1d
+          history: 7d
+          value_type: TEXT
+          trends: '0'
+          params: '"{$WEBSITE_CERTIFICATE_TARGETS_LIST}"'
+          description: 'The JSON string with all the targets to check, taken from `{$WEBSITE_CERTIFICATE_TARGETS_LIST}`. Later to be used by the website certificate discovery.'
+          tags:
+            - tag: component
+              value: raw
+      discovery_rules:
+        - uuid: c3aa1c9b68c745f69e82c2e0a7ac5b61
+          name: 'Website certificate discovery'
+          type: DEPENDENT
+          key: local.targets.list
+          delay: '0'
+          lifetime_type: DELETE_IMMEDIATELY
+          lifetime: '0'
+          description: 'The discovery of websites from the `{$WEBSITE_CERTIFICATE_TARGETS_LIST}` macro.'
+          item_prototypes:
+            - uuid: 6050791fa80c48f38acd7296da93d7c1
+              name: 'Website [{#CMNAME}:{#PORT}]: Certificate: Valid to'
+              type: DEPENDENT
+              key: 'cert.not_after[{#CMNAME}:{#PORT}]'
+              delay: '0'
+              history: 7d
+              trends: 7d
+              units: unixtime
+              description: 'The date on which the certificate validity period ends.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.x509.not_after.timestamp
+              master_item:
+                key: 'web.certificate.get[{#CMNAME},{#PORT},{#IPADDR}]'
+              tags:
+                - tag: component
+                  value: cert
+                - tag: website
+                  value: '{#CMNAME}:{#PORT}'
+              trigger_prototypes:
+                - uuid: c948a7df90bf4f12b6582c92dfed1e1b
+                  expression: '(last(/Website certificate check with macro/cert.not_after[{#CMNAME}:{#PORT}]) - now()) / 86400 < {$CERT.EXPIRY.WARN}'
+                  name: 'Cert: Website [{#CMNAME}:{#PORT}]: SSL certificate expires soon'
+                  event_name: 'Cert: Website [{#CMNAME}:{#PORT}]: SSL certificate expires soon (less than {$CERT.EXPIRY.WARN} days)'
+                  opdata: 'Valid to: {ITEM.LASTVALUE1}'
+                  priority: WARNING
+                  description: 'The SSL certificate should be updated or it will become untrusted.'
+                  dependencies:
+                    - name: 'Cert: Website [{#CMNAME}:{#PORT}]: SSL certificate is invalid'
+                      expression: 'find(/Website certificate check with macro/cert.validation[{#CMNAME}:{#PORT}],,"like","invalid")=1'
+                  tags:
+                    - tag: scope
+                      value: notice
+            - uuid: 7a8234e323a149ae95e45880a46f7216
+              name: 'Website [{#CMNAME}:{#PORT}]: Certificate: Fingerprint'
+              type: DEPENDENT
+              key: 'cert.sha1_fingerprint[{#CMNAME}:{#PORT}]'
+              delay: '0'
+              history: 7d
+              value_type: CHAR
+              trends: '0'
+              description: 'The Certificate Signature (SHA1 Fingerprint or Thumbprint) is the hash of the entire certificate in DER form.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.sha1_fingerprint
+              master_item:
+                key: 'web.certificate.get[{#CMNAME},{#PORT},{#IPADDR}]'
+              tags:
+                - tag: component
+                  value: cert
+                - tag: website
+                  value: '{#CMNAME}:{#PORT}'
+              trigger_prototypes:
+                - uuid: 4dec10d2ad31400fa9dc187e0c336a6f
+                  expression: 'last(/Website certificate check with macro/cert.sha1_fingerprint[{#CMNAME}:{#PORT}])<> last(/Website certificate check with macro/cert.sha1_fingerprint[{#CMNAME}:{#PORT}], #2)'
+                  name: 'Cert: Website [{#CMNAME}:{#PORT}]: Fingerprint has changed'
+                  event_name: 'Cert: Website [{#CMNAME}:{#PORT}]: Fingerprint has changed (new fingerprint: {ITEM.VALUE})'
+                  priority: INFO
+                  description: |
+                    The SSL certificate fingerprint has changed. If you did not update the certificate, it may mean your certificate has been hacked. Acknowledge to close the problem manually.
+                    There could be multiple valid certificates on some installations. In this case, the trigger will have a false positive. You can ignore it or disable the trigger.
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: notice
+            - uuid: c87100b029604e688b8a85f24c6c6285
+              name: 'Website [{#CMNAME}:{#PORT}]: Certificate: Validation result'
+              type: DEPENDENT
+              key: 'cert.validation[{#CMNAME}:{#PORT}]'
+              delay: '0'
+              history: 7d
+              value_type: CHAR
+              trends: '0'
+              description: 'The certificate validation result. Possible values: valid/invalid/valid-but-self-signed'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.result.value
+              master_item:
+                key: 'web.certificate.get[{#CMNAME},{#PORT},{#IPADDR}]'
+              tags:
+                - tag: component
+                  value: cert
+                - tag: website
+                  value: '{#CMNAME}:{#PORT}'
+              trigger_prototypes:
+                - uuid: df2f510b59e54e8ab51a894927544e83
+                  expression: 'find(/Website certificate check with macro/cert.validation[{#CMNAME}:{#PORT}],,"like","invalid")=1'
+                  name: 'Cert: Website [{#CMNAME}:{#PORT}]: SSL certificate is invalid'
+                  opdata: 'Validation result: {ITEM.LASTVALUE1}'
+                  priority: HIGH
+                  description: 'SSL certificate has expired or it is issued for another domain.'
+                  tags:
+                    - tag: scope
+                      value: security
+            - uuid: 5b4a6f2b0f4d485481fb72a521e4bc0a
+              name: 'Website [{#CMNAME}:{#PORT}]: Get data'
+              key: 'web.certificate.get[{#CMNAME},{#PORT},{#IPADDR}]'
+              delay: 1d
+              history: 7d
+              value_type: TEXT
+              trends: '0'
+              description: 'Raw certificate information in x509 format. Later to be extracted by preprocessing in dependent items.'
+              tags:
+                - tag: component
+                  value: raw
+                - tag: website
+                  value: '{#CMNAME}:{#PORT}'
+          master_item:
+            key: targets.list
+      macros:
+        - macro: '{$CERT.EXPIRY.WARN}'
+          value: '14'
+          description: 'The number of days until the certificate expires.'
+        - macro: '{$WEBSITE_CERTIFICATE_TARGETS_LIST}'
+          value: '{"data":[{ "{#CMNAME}":"zabbix.sonn.intern", "{#PORT}":"443", "{#IPADDR}":""}, { "{#CMNAME}":"sonn.at", "{#PORT}":"443", "{#IPADDR}":""}]}'
+          description: 'The JSON list of websites to check. Each entry needs `{#CMNAME}` (hostname), `{#PORT}` and `{#IPADDR}` (optional, leave empty to resolve `{#CMNAME}`).'
