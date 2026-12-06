@@ -1,0 +1,11 @@
+# Allow the Zabbix agent to run the domain join check as root, without arguments.
+#
+# Install with:
+#   install -m 0440 sudoers_zabbix_domain_join /etc/sudoers.d/zabbix_domain_join
+#   visudo -cf /etc/sudoers.d/zabbix_domain_join
+#
+# The trailing "" means: no arguments allowed.
+
+Defaults:zabbix !requiretty
+Defaults!/usr/local/bin/zbx_domain_join.sh !syslog
+zabbix ALL=(root) NOPASSWD: /usr/local/bin/zbx_domain_join.sh ""

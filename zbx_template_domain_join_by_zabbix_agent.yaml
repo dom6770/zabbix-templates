@@ -1,0 +1,766 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 5c139092a4094d278b5c53355f5c4893
+      name: 'Templates/Operating systems'
+  templates:
+    - uuid: 440beefe7c594691b072155bd2a86ec2
+      template: 'Domain Join by Zabbix agent'
+      name: 'Domain Join by Zabbix agent'
+      description: |
+        Monitors the Active Directory domain join of a Linux host joined with SSSD (realmd/adcli) and/or Samba winbind. Requires Zabbix agent 7.0 or newer (per-item timeout) and the companion files from the domain_join/ directory of this repository.
+        
+        Checks:
+        - SSSD: service state, online status and active servers per SSSD domain (sssctl), machine account join test per AD domain (adcli testjoin, fallback: kinit -k with the host keytab).
+        - Samba winbind (security = ads): service state, join test (net ads testjoin), trust secret (wbinfo -t), DC connection (wbinfo -P), time offset to the DC (net ads info).
+        - Kerberos host keytab presence and age (machine password rotation).
+        - Optional end-to-end NSS lookup of a domain user (id <user>).
+        
+        SSSD domains and winbind are discovered automatically; nothing is created for a backend that is not configured.
+        
+        Setup on the monitored host:
+        1. install -m 0755 zbx_domain_join.sh /usr/local/bin/zbx_domain_join.sh
+        2. install -m 0440 sudoers_zabbix_domain_join /etc/sudoers.d/zabbix_domain_join && visudo -c
+        3. Copy userparameter_domain_join.conf to /etc/zabbix/zabbix_agentd.d/ (agent) or /etc/zabbix/zabbix_agent2.d/ (agent 2) and restart the agent.
+        4. Optional: copy zbx_domain_join.conf.example to /etc/zabbix/zbx_domain_join.conf and set TEST_USER.
+        5. Test: sudo -u zabbix sudo -n /usr/local/bin/zbx_domain_join.sh
+        
+        Required tools: sssctl (sssd-tools) and adcli or kinit/klist for SSSD; wbinfo, testparm and net for winbind.
+      groups:
+        - name: 'Templates/Operating systems'
+      items:
+        - uuid: 656865c1865c4f7192759b9d906cd6ec
+          name: 'Get domain join status'
+          key: domainjoin.get
+          delay: '{$DOMAIN.JOIN.INTERVAL}'
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Runs /usr/local/bin/zbx_domain_join.sh via sudo and returns the result of all checks as JSON. All other items depend on this one.'
+          timeout: 60s
+          tags:
+            - tag: component
+              value: raw
+        - uuid: b809d8dcb38e4833a97de8cbc27ca0c2
+          name: 'Configured backends'
+          type: DEPENDENT
+          key: domainjoin.backends
+          value_type: CHAR
+          trends: '0'
+          description: 'Domain join backends found on the host: sssd, winbind, sssd,winbind or none.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.backends
+              error_handler: DISCARD_VALUE
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          master_item:
+            key: domainjoin.get
+          tags:
+            - tag: component
+              value: domain-join
+          triggers:
+            - uuid: 8a1624be2bad4a90b2390507773c0c4e
+              expression: 'last(/Domain Join by Zabbix agent/domainjoin.backends)="none"'
+              name: 'Domain join: No SSSD or winbind configuration found'
+              priority: WARNING
+              description: 'Neither an SSSD configuration (/etc/sssd/sssd.conf) nor a Samba configuration with "security = ads" was found. The host does not appear to be joined to a domain, or the template is linked to the wrong host.'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 07728b57914e4e30b75b5374b695b7b4
+          name: 'Check script error'
+          type: DEPENDENT
+          key: domainjoin.error
+          value_type: CHAR
+          trends: '0'
+          description: 'Error reported by zbx_domain_join.sh, or its raw output if it is not valid JSON (e.g. a sudo error). Empty if the check ran successfully.'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  try {
+                      var data = JSON.parse(value);
+                  }
+                  catch (e) {
+                      return 'Invalid output of zbx_domain_join.sh: ' + value.substring(0, 250);
+                  }
+                  return data.error || '';
+          master_item:
+            key: domainjoin.get
+          tags:
+            - tag: component
+              value: domain-join
+          triggers:
+            - uuid: 8b815aa9fa2a4c7ba14c0e8d310686e8
+              expression: 'length(last(/Domain Join by Zabbix agent/domainjoin.error))>0'
+              name: 'Domain join: Check script failed'
+              event_name: 'Domain join: Check script failed: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              description: 'zbx_domain_join.sh could not run the checks. Verify the sudoers rule and run "sudo -u zabbix sudo -n /usr/local/bin/zbx_domain_join.sh" on the host.'
+              tags:
+                - tag: scope
+                  value: availability
+            - uuid: b3944b41392646258b2265a8f78d743b
+              expression: 'nodata(/Domain Join by Zabbix agent/domainjoin.error,{$DOMAIN.JOIN.NODATA.TIMEOUT})=1'
+              name: 'Domain join: No data from check script'
+              event_name: 'Domain join: No data from check script for {$DOMAIN.JOIN.NODATA.TIMEOUT}'
+              priority: WARNING
+              description: 'The item "Get domain join status" did not return data. Check that the user parameter domainjoin.get is installed and that the agent was restarted.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 39192b9f0e554732bab6d5f2513153fb
+          name: 'Kerberos keytab: Age'
+          type: DEPENDENT
+          key: domainjoin.keytab.age
+          value_type: FLOAT
+          units: s
+          description: 'Time since the host keytab was last modified. The keytab is rewritten when the machine account password is rotated (SSSD: every 30 days by default, winbind: every 7 days by default). -1 if the keytab does not exist.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.keytab.age
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: domainjoin.get
+          tags:
+            - tag: component
+              value: kerberos
+          triggers:
+            - uuid: d83bb170707d48fab1e52e688f8e19f1
+              expression: '{$DOMAIN.JOIN.KEYTAB.AGE.MAX}>0 and last(/Domain Join by Zabbix agent/domainjoin.keytab.age)>{$DOMAIN.JOIN.KEYTAB.AGE.MAX}'
+              name: 'Domain join: Kerberos keytab has not been updated for a long time'
+              event_name: 'Domain join: Kerberos keytab has not been updated for more than {$DOMAIN.JOIN.KEYTAB.AGE.MAX}'
+              opdata: 'Age: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              description: |
+                The machine account password rotation may be failing. If the computer object password in AD changes without the keytab being updated, the join breaks.
+                Set {$DOMAIN.JOIN.KEYTAB.AGE.MAX} to 0 if password rotation is disabled on purpose (e.g. ad_maximum_machine_account_password_age = 0, or winbind with "kerberos method = secrets only").
+              tags:
+                - tag: scope
+                  value: notice
+        - uuid: 1157e1ebef38455cbfd2fd1b8bfd7ff5
+          name: 'Kerberos keytab: Exists'
+          type: DEPENDENT
+          key: domainjoin.keytab.exists
+          description: 'Whether the host keytab (default /etc/krb5.keytab) exists.'
+          valuemap:
+            name: 'Keytab presence'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.keytab.exists
+              error_handler: DISCARD_VALUE
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          master_item:
+            key: domainjoin.get
+          tags:
+            - tag: component
+              value: kerberos
+        - uuid: 9f2d0584078b44bc9eb192e490d34fee
+          name: 'SSSD: Service state'
+          type: DEPENDENT
+          key: domainjoin.sssd.service
+          value_type: FLOAT
+          description: 'State of sssd.service. -1 if SSSD is not configured on the host.'
+          valuemap:
+            name: 'Service state'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var data = JSON.parse(value);
+                  if (data.error) {
+                      throw data.error;
+                  }
+                  return data.sssd ? data.sssd.service : -1;
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: domainjoin.get
+          tags:
+            - tag: component
+              value: sssd
+          triggers:
+            - uuid: c4a81a74b29347e782de62bc551b6b9f
+              expression: 'last(/Domain Join by Zabbix agent/domainjoin.sssd.service)=0'
+              name: 'Domain join: SSSD service is not running'
+              priority: HIGH
+              description: 'sssd.service is not active. Domain users cannot be resolved or authenticated.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 105e2f4f97304a9eb9193b4a4c314f9f
+          name: 'Domain user lookup: Status'
+          type: DEPENDENT
+          key: domainjoin.user.lookup
+          value_type: FLOAT
+          description: 'Result of "id <TEST_USER>" through NSS (SSSD or winbind). -1 if TEST_USER is not set in /etc/zabbix/zbx_domain_join.conf. Note: the lookup may be answered from the SSSD/winbind cache.'
+          valuemap:
+            name: 'Domain join check status'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.user_lookup.status
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: domainjoin.get
+          tags:
+            - tag: component
+              value: nss
+          triggers:
+            - uuid: bc481d6385ab41fea05040e3c2f28945
+              expression: 'max(/Domain Join by Zabbix agent/domainjoin.user.lookup,{$DOMAIN.JOIN.FAIL.PERIOD})=0'
+              name: 'Domain join: Domain user lookup failed'
+              event_name: 'Domain join: Domain user lookup failed for {$DOMAIN.JOIN.FAIL.PERIOD}'
+              priority: AVERAGE
+              description: 'The test user could not be resolved through NSS. See the item "Domain user lookup: Message".'
+              dependencies:
+                - name: 'Domain join: SSSD service is not running'
+                  expression: 'last(/Domain Join by Zabbix agent/domainjoin.sssd.service)=0'
+                - name: 'Domain join: Winbind service is not running'
+                  expression: 'last(/Domain Join by Zabbix agent/domainjoin.winbind.service)=0'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: 309df5733d6b435497a06d4627d865fa
+          name: 'Domain user lookup: Message'
+          type: DEPENDENT
+          key: domainjoin.user.lookup.message
+          value_type: CHAR
+          trends: '0'
+          description: 'Output of "id <TEST_USER>".'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.user_lookup.message
+              error_handler: DISCARD_VALUE
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          master_item:
+            key: domainjoin.get
+          tags:
+            - tag: component
+              value: nss
+        - uuid: 4e2046d0d3c6423497845464b428e804
+          name: 'Winbind: Service state'
+          type: DEPENDENT
+          key: domainjoin.winbind.service
+          value_type: FLOAT
+          description: 'State of winbind.service. -1 if Samba is not configured with "security = ads".'
+          valuemap:
+            name: 'Service state'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var data = JSON.parse(value);
+                  if (data.error) {
+                      throw data.error;
+                  }
+                  return data.winbind ? data.winbind.service : -1;
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: domainjoin.get
+          tags:
+            - tag: component
+              value: winbind
+          triggers:
+            - uuid: e0091f0822024cffb3cf7e803824235c
+              expression: 'last(/Domain Join by Zabbix agent/domainjoin.winbind.service)=0'
+              name: 'Domain join: Winbind service is not running'
+              priority: HIGH
+              description: 'winbind.service is not active. Domain users cannot be resolved or authenticated through winbind, and Samba file shares will reject domain users.'
+              tags:
+                - tag: scope
+                  value: availability
+      discovery_rules:
+        - uuid: 08d02277ac7249dc844c93ae2a4e68fd
+          name: 'SSSD domain discovery'
+          type: DEPENDENT
+          key: domainjoin.sssd.domain.discovery
+          delay: '0'
+          filter:
+            evaltype: AND
+            conditions:
+              - macro: '{#SSSD.DOMAIN}'
+                value: '{$SSSD.LLD.FILTER.DOMAIN.MATCHES}'
+              - macro: '{#SSSD.DOMAIN}'
+                value: '{$SSSD.LLD.FILTER.DOMAIN.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+              - macro: '{#SSSD.PROVIDER}'
+                value: '{$SSSD.LLD.FILTER.PROVIDER.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+          description: 'Discovers the enabled SSSD domains from sssd.conf and /etc/sssd/conf.d/.'
+          item_prototypes:
+            - uuid: 44a1a845a15c4b39ae6407b37314792f
+              name: 'SSSD domain [{#SSSD.DOMAIN}]: Active servers'
+              type: DEPENDENT
+              key: 'domainjoin.sssd.servers[{#SSSD.DOMAIN}]'
+              value_type: CHAR
+              trends: '0'
+              description: 'Servers SSSD is currently connected to (sssctl domain-status -a). Empty while offline.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.sssd.domains[?(@.name==''{#SSSD.DOMAIN}'')].servers.first()'
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1d
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: sssd
+                - tag: domain
+                  value: '{#SSSD.DOMAIN}'
+            - uuid: f412f963f43d446786af42873ee22f5c
+              name: 'SSSD domain [{#SSSD.DOMAIN}]: Join test'
+              type: DEPENDENT
+              key: 'domainjoin.sssd.join[{#SSSD.DOMAIN}]'
+              value_type: FLOAT
+              description: 'Validates the machine account with the host keytab (adcli testjoin; kinit -k if adcli is not installed). -1 if neither adcli nor kinit is available.'
+              valuemap:
+                name: 'Domain join check status'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.sssd.domains[?(@.name==''{#SSSD.DOMAIN}'')].join.first()'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: sssd
+                - tag: domain
+                  value: '{#SSSD.DOMAIN}'
+              trigger_prototypes:
+                - uuid: fed2060b29864ddf91606d603f3bed23
+                  expression: 'max(/Domain Join by Zabbix agent/domainjoin.sssd.join[{#SSSD.DOMAIN}],{$DOMAIN.JOIN.FAIL.PERIOD})=0'
+                  name: 'Domain join: SSSD domain [{#SSSD.DOMAIN}]: Machine account join test failed'
+                  priority: HIGH
+                  description: |
+                    The machine account could not authenticate against the domain with the host keytab. Common causes: computer object deleted or reset in AD, keytab out of sync after a failed password rotation, time skew to the DC, or no DC reachable.
+                    See the item "SSSD domain [{#SSSD.DOMAIN}]: Join test message". Repair with "realm leave" / "realm join" or "adcli update".
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: e9991b8bd50349aeab98f88df0f4ceac
+              name: 'SSSD domain [{#SSSD.DOMAIN}]: Join test message'
+              type: DEPENDENT
+              key: 'domainjoin.sssd.join.message[{#SSSD.DOMAIN}]'
+              value_type: CHAR
+              trends: '0'
+              description: 'Output of the join test.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.sssd.domains[?(@.name==''{#SSSD.DOMAIN}'')].join_message.first()'
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1d
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: sssd
+                - tag: domain
+                  value: '{#SSSD.DOMAIN}'
+            - uuid: 9d473f43c8764c18b88c914a68c46c9b
+              name: 'SSSD domain [{#SSSD.DOMAIN}]: Online status'
+              type: DEPENDENT
+              key: 'domainjoin.sssd.online[{#SSSD.DOMAIN}]'
+              value_type: FLOAT
+              description: 'Online status of the SSSD domain (sssctl domain-status -o). Offline means SSSD cannot reach any server of the domain and serves cached data only. -1 if sssctl is not installed.'
+              valuemap:
+                name: 'SSSD online status'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.sssd.domains[?(@.name==''{#SSSD.DOMAIN}'')].online.first()'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: sssd
+                - tag: domain
+                  value: '{#SSSD.DOMAIN}'
+              trigger_prototypes:
+                - uuid: 267326549f0b44349b4ef6ec7efb7bed
+                  expression: 'max(/Domain Join by Zabbix agent/domainjoin.sssd.online[{#SSSD.DOMAIN}],{$DOMAIN.JOIN.FAIL.PERIOD})=0'
+                  name: 'Domain join: SSSD domain [{#SSSD.DOMAIN}] is offline'
+                  event_name: 'Domain join: SSSD domain [{#SSSD.DOMAIN}] is offline for {$DOMAIN.JOIN.FAIL.PERIOD}'
+                  priority: AVERAGE
+                  description: 'SSSD cannot reach any server of the domain and works from its cache. New users and password changes will fail. Check DNS (SRV records), network connectivity to the DCs and the SSSD logs in /var/log/sssd/.'
+                  dependencies:
+                    - name: 'Domain join: SSSD service is not running'
+                      expression: 'last(/Domain Join by Zabbix agent/domainjoin.sssd.service)=0'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: 305337a121314d7c83f2894d5727e37a
+              name: 'SSSD domain [{#SSSD.DOMAIN}]: Online status message'
+              type: DEPENDENT
+              key: 'domainjoin.sssd.online.message[{#SSSD.DOMAIN}]'
+              value_type: CHAR
+              trends: '0'
+              description: 'Output of sssctl domain-status -o.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.sssd.domains[?(@.name==''{#SSSD.DOMAIN}'')].online_message.first()'
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1d
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: sssd
+                - tag: domain
+                  value: '{#SSSD.DOMAIN}'
+          master_item:
+            key: domainjoin.get
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var data = JSON.parse(value);
+                  if (data.error) {
+                      throw 'Check script error: ' + data.error;
+                  }
+                  var domains = (data.sssd && data.sssd.domains) || [];
+                  return JSON.stringify(domains.map(function (d) {
+                      return {'{#SSSD.DOMAIN}': d.name, '{#SSSD.PROVIDER}': d.provider};
+                  }));
+          overrides:
+            - name: 'Join test only for AD domains'
+              step: '1'
+              filter:
+                conditions:
+                  - macro: '{#SSSD.PROVIDER}'
+                    value: ^ad$
+                    operator: NOT_MATCHES_REGEX
+                    formulaid: A
+              operations:
+                - operationobject: ITEM_PROTOTYPE
+                  operator: LIKE
+                  value: 'Join test'
+                  discover: NO_DISCOVER
+                - operationobject: TRIGGER_PROTOTYPE
+                  operator: LIKE
+                  value: 'join test'
+                  discover: NO_DISCOVER
+        - uuid: 2ec82760604343c795885c40ba86ec38
+          name: 'Winbind discovery'
+          type: DEPENDENT
+          key: domainjoin.winbind.discovery
+          delay: '0'
+          description: 'Discovers Samba winbind if smb.conf has "security = ads".'
+          item_prototypes:
+            - uuid: d387c31477834cce89b2afc6fa70cbf1
+              name: 'Winbind [{#WB.REALM}]: Domain controller'
+              type: DEPENDENT
+              key: 'domainjoin.winbind.dc[{#WB.REALM}]'
+              value_type: CHAR
+              trends: '0'
+              description: 'Domain controller used by net ads info.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.winbind.dc
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1d
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: winbind
+                - tag: domain
+                  value: '{#WB.REALM}'
+            - uuid: 822962d1a9b84445a23d43a50f63f2f7
+              name: 'Winbind [{#WB.REALM}]: Join test'
+              type: DEPENDENT
+              key: 'domainjoin.winbind.join[{#WB.REALM}]'
+              value_type: FLOAT
+              description: 'Result of "net ads testjoin". -1 if the net command is not installed.'
+              valuemap:
+                name: 'Domain join check status'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.winbind.join
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: winbind
+                - tag: domain
+                  value: '{#WB.REALM}'
+              trigger_prototypes:
+                - uuid: c95950043cf94fe3994d7cff48f3ed28
+                  expression: 'max(/Domain Join by Zabbix agent/domainjoin.winbind.join[{#WB.REALM}],{$DOMAIN.JOIN.FAIL.PERIOD})=0'
+                  name: 'Domain join: Winbind [{#WB.REALM}]: Join test failed'
+                  priority: HIGH
+                  description: |
+                    "net ads testjoin" failed: the machine account is not valid anymore (deleted or reset in AD, password out of sync), the DC is unreachable or the time offset is too large.
+                    See the item "Winbind [{#WB.REALM}]: Join test message". Repair with "net ads join -U <admin>".
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: f79bf779b5ba4fbba21fda07f608707a
+              name: 'Winbind [{#WB.REALM}]: Join test message'
+              type: DEPENDENT
+              key: 'domainjoin.winbind.join.message[{#WB.REALM}]'
+              value_type: CHAR
+              trends: '0'
+              description: 'Output of "net ads testjoin".'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.winbind.join_message
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1d
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: winbind
+                - tag: domain
+                  value: '{#WB.REALM}'
+            - uuid: a89fe0c14945442392636678bffbe582
+              name: 'Winbind [{#WB.REALM}]: DC connection'
+              type: DEPENDENT
+              key: 'domainjoin.winbind.ping_dc[{#WB.REALM}]'
+              value_type: FLOAT
+              description: 'Result of "wbinfo -P": checks the NETLOGON connection of winbindd to a domain controller.'
+              valuemap:
+                name: 'Domain join check status'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.winbind.ping_dc
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: winbind
+                - tag: domain
+                  value: '{#WB.REALM}'
+              trigger_prototypes:
+                - uuid: eb444775c7844a4aa99a7596e3974427
+                  expression: 'max(/Domain Join by Zabbix agent/domainjoin.winbind.ping_dc[{#WB.REALM}],{$DOMAIN.JOIN.FAIL.PERIOD})=0'
+                  name: 'Domain join: Winbind [{#WB.REALM}]: No connection to a domain controller'
+                  event_name: 'Domain join: Winbind [{#WB.REALM}]: No connection to a domain controller for {$DOMAIN.JOIN.FAIL.PERIOD}'
+                  priority: AVERAGE
+                  description: 'winbindd has no working NETLOGON connection to a DC (wbinfo -P). See the item "Winbind [{#WB.REALM}]: DC connection message".'
+                  dependencies:
+                    - name: 'Domain join: Winbind service is not running'
+                      expression: 'last(/Domain Join by Zabbix agent/domainjoin.winbind.service)=0'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: f108dc0a20d34ddba3517326ab302e68
+              name: 'Winbind [{#WB.REALM}]: DC connection message'
+              type: DEPENDENT
+              key: 'domainjoin.winbind.ping_dc.message[{#WB.REALM}]'
+              value_type: CHAR
+              trends: '0'
+              description: 'Output of "wbinfo -P".'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.winbind.ping_dc_message
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1d
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: winbind
+                - tag: domain
+                  value: '{#WB.REALM}'
+            - uuid: e888772156f74809baa46ad872c64ff7
+              name: 'Winbind [{#WB.REALM}]: Time offset to DC'
+              type: DEPENDENT
+              key: 'domainjoin.winbind.time_offset[{#WB.REALM}]'
+              value_type: FLOAT
+              units: s
+              description: 'Clock offset between this host and the domain controller (net ads info). Kerberos fails at more than 300 s by default.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.winbind.time_offset
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: winbind
+                - tag: domain
+                  value: '{#WB.REALM}'
+              trigger_prototypes:
+                - uuid: 0789a785e1aa47008e8848f62bdf23af
+                  expression: 'abs(last(/Domain Join by Zabbix agent/domainjoin.winbind.time_offset[{#WB.REALM}]))>{$DOMAIN.JOIN.TIME.OFFSET.MAX}'
+                  name: 'Domain join: Winbind [{#WB.REALM}]: Time offset to DC is too large'
+                  event_name: 'Domain join: Winbind [{#WB.REALM}]: Time offset to DC is too large (over {$DOMAIN.JOIN.TIME.OFFSET.MAX}s)'
+                  opdata: 'Offset: {ITEM.LASTVALUE1}'
+                  priority: WARNING
+                  description: 'Kerberos authentication fails if the clock offset exceeds 300 seconds (default). Check the time synchronization (chrony/ntpd) of this host and the DCs.'
+                  tags:
+                    - tag: scope
+                      value: notice
+            - uuid: 7feb9d7ad8b14db69f0dacb557c2d28d
+              name: 'Winbind [{#WB.REALM}]: Trust secret'
+              type: DEPENDENT
+              key: 'domainjoin.winbind.trust[{#WB.REALM}]'
+              value_type: FLOAT
+              description: 'Result of "wbinfo -t": verifies the machine account password (trust secret) via RPC.'
+              valuemap:
+                name: 'Domain join check status'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.winbind.trust
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: winbind
+                - tag: domain
+                  value: '{#WB.REALM}'
+              trigger_prototypes:
+                - uuid: a1c64c867f434a0296cbbe08be38793f
+                  expression: 'max(/Domain Join by Zabbix agent/domainjoin.winbind.trust[{#WB.REALM}],{$DOMAIN.JOIN.FAIL.PERIOD})=0'
+                  name: 'Domain join: Winbind [{#WB.REALM}]: Trust secret check failed'
+                  priority: HIGH
+                  description: 'wbinfo -t failed: the machine account password stored in secrets.tdb does not match the computer object in AD, or no DC is reachable. See the item "Winbind [{#WB.REALM}]: Trust secret message".'
+                  dependencies:
+                    - name: 'Domain join: Winbind service is not running'
+                      expression: 'last(/Domain Join by Zabbix agent/domainjoin.winbind.service)=0'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: ef93c661f53845c7a40e7a11f3a03015
+              name: 'Winbind [{#WB.REALM}]: Trust secret message'
+              type: DEPENDENT
+              key: 'domainjoin.winbind.trust.message[{#WB.REALM}]'
+              value_type: CHAR
+              trends: '0'
+              description: 'Output of "wbinfo -t".'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.winbind.trust_message
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1d
+              master_item:
+                key: domainjoin.get
+              tags:
+                - tag: component
+                  value: winbind
+                - tag: domain
+                  value: '{#WB.REALM}'
+          master_item:
+            key: domainjoin.get
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var data = JSON.parse(value);
+                  if (data.error) {
+                      throw 'Check script error: ' + data.error;
+                  }
+                  if (!data.winbind) {
+                      return '[]';
+                  }
+                  return JSON.stringify([{
+                      '{#WB.REALM}': data.winbind.realm,
+                      '{#WB.WORKGROUP}': data.winbind.workgroup
+                  }]);
+      tags:
+        - tag: class
+          value: os
+        - tag: target
+          value: domain-join
+      macros:
+        - macro: '{$DOMAIN.JOIN.FAIL.PERIOD}'
+          value: 10m
+          description: 'A check must fail for this period before a problem is raised. Should be at least twice {$DOMAIN.JOIN.INTERVAL}.'
+        - macro: '{$DOMAIN.JOIN.INTERVAL}'
+          value: 5m
+          description: 'Update interval of the domain join check.'
+        - macro: '{$DOMAIN.JOIN.KEYTAB.AGE.MAX}'
+          value: 45d
+          description: 'Maximum age of the host keytab before a problem is raised. 0 disables the trigger.'
+        - macro: '{$DOMAIN.JOIN.NODATA.TIMEOUT}'
+          value: 30m
+          description: 'Raise a problem if the check script returns no data for this period.'
+        - macro: '{$DOMAIN.JOIN.TIME.OFFSET.MAX}'
+          value: '120'
+          description: 'Maximum clock offset to the DC in seconds (winbind only). Kerberos fails at 300 s by default.'
+        - macro: '{$SSSD.LLD.FILTER.DOMAIN.MATCHES}'
+          value: '.*'
+          description: 'Filter of discoverable SSSD domains by name.'
+        - macro: '{$SSSD.LLD.FILTER.DOMAIN.NOT_MATCHES}'
+          value: CHANGE_IF_NEEDED
+          description: 'Filter to exclude discovered SSSD domains by name.'
+        - macro: '{$SSSD.LLD.FILTER.PROVIDER.NOT_MATCHES}'
+          value: ^(files|proxy)$
+          description: 'Filter to exclude discovered SSSD domains by id_provider.'
+      valuemaps:
+        - uuid: b264c0dfa33944ceaafc66afa72f73a4
+          name: 'Domain join check status'
+          mappings:
+            - value: '-1'
+              newvalue: 'Not checked'
+            - value: '0'
+              newvalue: Failed
+            - value: '1'
+              newvalue: OK
+        - uuid: 6604e82f7fc442aab84d7bfc4e3a99dd
+          name: 'Keytab presence'
+          mappings:
+            - value: '0'
+              newvalue: Missing
+            - value: '1'
+              newvalue: Exists
+        - uuid: 22032a9dc7e84ca588da6529c2dd7342
+          name: 'Service state'
+          mappings:
+            - value: '-1'
+              newvalue: 'Not configured'
+            - value: '0'
+              newvalue: 'Not running'
+            - value: '1'
+              newvalue: Running
+        - uuid: 81143533ea2d41f6b7312fce1058815f
+          name: 'SSSD online status'
+          mappings:
+            - value: '-1'
+              newvalue: Unknown
+            - value: '0'
+              newvalue: Offline
+            - value: '1'
+              newvalue: Online

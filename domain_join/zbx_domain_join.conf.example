@@ -1,0 +1,14 @@
+# Optional settings for zbx_domain_join.sh
+# Install to /etc/zabbix/zbx_domain_join.conf (owner root, mode 0644).
+
+# Domain user resolved via NSS (`id <user>`) as an end-to-end lookup test.
+# Use the name format your setup expects, e.g. "jdoe@ad.example.com" for SSSD
+# with fully qualified names or "AD\jdoe" for winbind. Empty = check disabled.
+#TEST_USER=jdoe@ad.example.com
+
+# Kerberos host keytab.
+#KEYTAB=/etc/krb5.keytab
+
+# Timeout in seconds for every single command (sssctl, adcli, wbinfo, net ...).
+# Keep (number of checks x CMD_TIMEOUT) below the item timeout of 60s.
+#CMD_TIMEOUT=5
