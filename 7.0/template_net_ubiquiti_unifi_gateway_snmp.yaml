@@ -8,51 +8,18 @@ zabbix_export:
       template: 'Ubiquiti UniFi Gateway by SNMP'
       name: 'Ubiquiti UniFi Gateway by SNMP'
       description: |
-        Overview
-        This template monitors Ubiquiti UniFi gateways using SNMP. Tested on UDM-Pro and UDM-SE running UniFi OS 5.1 with SNMPv3.
-        It provides metrics on system health, interfaces, CPU, memory, active sessions, and basic traffic statistics.
+        This template monitors Ubiquiti UniFi gateways by SNMP. Tested on UDM-Pro and UDM-SE running UniFi OS 5.1 with SNMPv3; USG and EdgeRouter models are untested.
         
-        Features
-        - Device identification (model, name, location, uptime)
-        - CPU and memory utilisation tracking
-        - Interface traffic (in/out) and operational status
-        - Active session count (established connections)
-        - SNMP-based discovery of physical interfaces
-        - Basic triggers for CPU/memory overuse and interface state change
-        - Graphs for bandwidth and session statistics
+        It collects system information, uptime, CPU, memory, swap and disk I/O, and discovers Ethernet/WAN, VLAN, extended and VPN interfaces (L2TP, OpenVPN, policy-based, PPTP, route-based, Teleport, WireGuard), routes, memory segments and processes.
         
-        Items
-        - System info (uptime, hostname, description)
-        - CPU and memory usage
-        - Active session count
-        - Per-interface byte counters and status
+        Setup:
+        1. Enable SNMP on the gateway and allow queries from the Zabbix server or proxy.
+        2. Link the template to the host and set the SNMP interface credentials.
+        3. Optional: to poll selected interfaces every {$UNIFI_FAST_POLL_DELAY}, set {$UNIFI_FAST_POLL_IF_MATCHES} on the host, for example ^vti64$.
         
-        Discovery rules
-        - Physical interface discovery using `ifDescr` and `ifOperStatus`
+        UDM-Pro and UDM-SE do not provide process, memory segment and session data, so those discoveries stay empty and "Number of active sessions" is disabled by default.
         
-        Item prototypes
-        - Interface in/out bytes per second
-        - Interface operational status
-        
-        Trigger prototypes
-        - Interface down alert
-        - High CPU/memory usage alerts (optional based on thresholds)
-        
-        Graph prototypes
-        - Interface traffic overview (in/out)
-        - Session count trends
-        
-        Supported devices
-        - Ubiquiti UniFi Security Gateway (USG/USG-Pro): untested
-        - Ubiquiti EdgeRouter series (ER-X, ER-4, ER-12, etc.): untested
-        - UniFi Dream Machine Pro and SE (tested; process, memory segment, and session data are not available)
-        
-        Notes
-        - Requires SNMP enabled on the device and allowed from the Zabbix proxy/server
-        - Interface counters are in octets and converted to bits per second
-        - SNMP agent responses may vary slightly across firmware or product lines
-        
-        Author: Simon Jackson / @sjackson0109
+        Based on the community template by Simon Jackson (@sjackson0109).
       vendor:
         name: SONN
         version: 7.0-1
@@ -70,8 +37,8 @@ zabbix_export:
           trends: '0'
           description: 'Contact details for the device administrator, pulled from SNMP sysContact.'
           tags:
-            - tag: Component
-              value: System
+            - tag: component
+              value: system
         - uuid: f988d09c240049dda12bceddec271c11
           name: 'System location'
           type: SNMP_AGENT
@@ -83,8 +50,8 @@ zabbix_export:
           trends: '0'
           description: 'System location string as configured on the device SNMP agent.'
           tags:
-            - tag: Component
-              value: System
+            - tag: component
+              value: system
         - uuid: 02081567d1c847748a6a5c86bcb44339
           name: 'System name'
           type: SNMP_AGENT
@@ -96,8 +63,8 @@ zabbix_export:
           trends: '0'
           description: 'System name or hostname as defined by SNMP on the device.'
           tags:
-            - tag: Component
-              value: System
+            - tag: component
+              value: system
         - uuid: 46fdc243c34a4246a0d7f9b85c9cd3bd
           name: 'System uptime'
           type: SNMP_AGENT
@@ -113,8 +80,8 @@ zabbix_export:
               parameters:
                 - '0.01'
           tags:
-            - tag: Component
-              value: System
+            - tag: component
+              value: system
           triggers:
             - uuid: 633309d329b44b8d8aa5743a94f81250
               expression: 'nodata(/Ubiquiti UniFi Gateway by SNMP/system.uptime,{$UNIFI_NODATA_TIMEOUT})=1'
@@ -129,12 +96,8 @@ zabbix_export:
                 - name: 'UniFi: SNMP is not available'
                   expression: 'max(/Ubiquiti UniFi Gateway by SNMP/zabbix[host,snmp,available],{$UNIFI_SNMP_TIMEOUT})=0'
               tags:
-                - tag: Component
-                  value: System
-                - tag: Metrics
-                  value: Availability
-                - tag: Symptom
-                  value: NoData
+                - tag: scope
+                  value: availability
             - uuid: bc1a707939cc4f1f9053b764da3576fd
               expression: 'last(/Ubiquiti UniFi Gateway by SNMP/system.uptime)<{$UNIFI_UPTIME_MIN} or change(/Ubiquiti UniFi Gateway by SNMP/system.uptime)<0'
               name: 'UniFi: {HOST.NAME} has been restarted'
@@ -145,12 +108,8 @@ zabbix_export:
                 sysUpTime counts from the agent start, so an SNMP settings change can also raise this. It also wraps every ~497 days, which raises this once.
               manual_close: 'YES'
               tags:
-                - tag: Component
-                  value: System
-                - tag: Metrics
-                  value: Uptime
-                - tag: Symptom
-                  value: Stability
+                - tag: scope
+                  value: notice
         - uuid: 88e56781c59c4534b34535e5118b3c37
           name: 'CPU utilization'
           type: SNMP_AGENT
@@ -165,10 +124,8 @@ zabbix_export:
               parameters:
                 - 'return 100 - value;'
           tags:
-            - tag: Component
-              value: CPU
-            - tag: Metrics
-              value: Performance
+            - tag: component
+              value: cpu
           triggers:
             - uuid: f84dfd56bd6a4481b66117c84ee7cace
               expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.cpu.utilisation,#5)>{$UNIFI_CPU_UTIL_MAX}'
@@ -178,12 +135,8 @@ zabbix_export:
               description: 'CPU utilisation exceeds {$UNIFI_CPU_UTIL_MAX}% averaged across 5 samples. High CPU usage may impact routing performance and responsiveness.'
               manual_close: 'YES'
               tags:
-                - tag: Component
-                  value: CPU
-                - tag: Metrics
-                  value: Utilisation
-                - tag: Severity
-                  value: Threshold
+                - tag: scope
+                  value: performance
         - uuid: 4089e976efab4bc4b3e864ea02c4f3f2
           name: 'Available memory'
           type: CALCULATED
@@ -193,10 +146,8 @@ zabbix_export:
           params: last(//unifi.memory.free)+last(//unifi.memory.buffers)+last(//unifi.memory.cached)
           description: 'Memory available to applications: free memory plus buffers and cache, which the kernel can reclaim.'
           tags:
-            - tag: Component
-              value: RAM
-            - tag: Metrics
-              value: Performance
+            - tag: component
+              value: memory
         - uuid: 63a2f77cbae4446782f7554be4ac6190
           name: 'Memory buffers'
           type: SNMP_AGENT
@@ -213,10 +164,8 @@ zabbix_export:
               parameters:
                 - '3600'
           tags:
-            - tag: Component
-              value: RAM
-            - tag: Metrics
-              value: Performance
+            - tag: component
+              value: memory
         - uuid: 2d2eaa9f19e84eff8f4a4712e50c4584
           name: 'Cached memory'
           type: SNMP_AGENT
@@ -233,10 +182,8 @@ zabbix_export:
               parameters:
                 - '3600'
           tags:
-            - tag: Component
-              value: RAM
-            - tag: Metrics
-              value: Performance
+            - tag: component
+              value: memory
         - uuid: 661cd6abea48441a8db88b533c848d97
           name: 'Free memory'
           type: SNMP_AGENT
@@ -253,10 +200,8 @@ zabbix_export:
               parameters:
                 - '3600'
           tags:
-            - tag: Component
-              value: RAM
-            - tag: Metrics
-              value: Performance
+            - tag: component
+              value: memory
         - uuid: 0967ad8761a94aa784e9a3b8717148d9
           name: 'Total memory'
           type: SNMP_AGENT
@@ -273,10 +218,8 @@ zabbix_export:
               parameters:
                 - '3600'
           tags:
-            - tag: Component
-              value: RAM
-            - tag: Metrics
-              value: Performance
+            - tag: component
+              value: memory
         - uuid: 1c8baf30c99b4f0c8f2fc5718cabb436
           name: 'Number of active sessions'
           type: SNMP_AGENT
@@ -286,10 +229,8 @@ zabbix_export:
           status: DISABLED
           description: 'Current number of active tracked sessions. Disabled by default: this OID only exists after adding a custom SNMP extend, and it is absent on UDM-SE running UniFi OS 5.x.'
           tags:
-            - tag: Component
-              value: Firewall
-            - tag: Metrics
-              value: Sessions
+            - tag: component
+              value: network
           triggers:
             - uuid: db3943a9921c40669d810e72f581a7cb
               expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.sessions.active,#5)>{$UNIFI_SESSION_COUNT_MAX}'
@@ -298,10 +239,8 @@ zabbix_export:
               priority: AVERAGE
               description: 'High session count detected over 5 samples. May indicate scanning, DoS, or high concurrent usage.'
               tags:
-                - tag: Component
-                  value: Firewall
-                - tag: Metrics
-                  value: Sessions
+                - tag: scope
+                  value: capacity
         - uuid: 9741ad1f9a5541988ffd55a75751cee5
           name: 'Free swap space'
           type: SNMP_AGENT
@@ -315,10 +254,8 @@ zabbix_export:
               parameters:
                 - '1024'
           tags:
-            - tag: Component
-              value: RAM
-            - tag: Metrics
-              value: Performance
+            - tag: component
+              value: memory
         - uuid: fb888a403e584b10b4221208cf9bea73
           name: 'Total swap space'
           type: SNMP_AGENT
@@ -335,10 +272,8 @@ zabbix_export:
               parameters:
                 - '3600'
           tags:
-            - tag: Component
-              value: RAM
-            - tag: Metrics
-              value: Performance
+            - tag: component
+              value: memory
         - uuid: f97837885ec74cb09048f39bef05a179
           name: 'Disk read throughput'
           type: SNMP_AGENT
@@ -359,10 +294,8 @@ zabbix_export:
               parameters:
                 - '3600'
           tags:
-            - tag: Component
-              value: IO
-            - tag: Metrics
-              value: Performance
+            - tag: component
+              value: storage
         - uuid: b491e2dd2f11488b9d5d78abf4acf985
           name: 'Disk write throughput'
           type: SNMP_AGENT
@@ -383,10 +316,8 @@ zabbix_export:
               parameters:
                 - '3600'
           tags:
-            - tag: Component
-              value: IO
-            - tag: Metrics
-              value: Performance
+            - tag: component
+              value: storage
         - uuid: b30cafd1345f45ada0ef201ae62e8c45
           name: 'SNMP availability'
           type: INTERNAL
@@ -395,8 +326,8 @@ zabbix_export:
           valuemap:
             name: zabbix.host.available
           tags:
-            - tag: Component
-              value: System
+            - tag: component
+              value: system
           triggers:
             - uuid: a6cb18bd7bee41b0b161d5e6d647fe97
               expression: 'max(/Ubiquiti UniFi Gateway by SNMP/zabbix[host,snmp,available],{$UNIFI_SNMP_TIMEOUT})=0'
@@ -408,12 +339,8 @@ zabbix_export:
                 If the device still answers ping, check the SNMP settings on the device. With SNMPv3, a restart of the device's SNMP agent can leave the Zabbix server or proxy with stale engine boots/time; run "zabbix_server -R snmp_cache_reload" (or zabbix_proxy) to clear it.
               manual_close: 'YES'
               tags:
-                - tag: Component
-                  value: System
-                - tag: Metrics
-                  value: Availability
-                - tag: Symptom
-                  value: NoData
+                - tag: scope
+                  value: availability
       discovery_rules:
         - uuid: 61254f6b14f4466791cb49f77d5fef87
           name: 'Block devices discovery'
@@ -445,12 +372,10 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Disk
-                - tag: Device
+                - tag: component
+                  value: storage
+                - tag: disk
                   value: '{#DISKDEVICE}'
-                - tag: Metrics
-                  value: IO
             - uuid: 95a9f2b25a124789acdf65d1abf59940
               name: '{#DISKDEVICE}: Disk read rate'
               type: SNMP_AGENT
@@ -467,12 +392,10 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Disk
-                - tag: Device
+                - tag: component
+                  value: storage
+                - tag: disk
                   value: '{#DISKDEVICE}'
-                - tag: Metrics
-                  value: IO
             - uuid: 81d866d2cb9c47b1b128120744d5c590
               name: '{#DISKDEVICE}: Disk write throughput'
               type: SNMP_AGENT
@@ -490,12 +413,10 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Disk
-                - tag: Device
+                - tag: component
+                  value: storage
+                - tag: disk
                   value: '{#DISKDEVICE}'
-                - tag: Metrics
-                  value: IO
             - uuid: f9b2ac1f9bfb4dc094c1c92b942a76b3
               name: '{#DISKDEVICE}: Disk write rate'
               type: SNMP_AGENT
@@ -512,12 +433,10 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Disk
-                - tag: Device
+                - tag: component
+                  value: storage
+                - tag: disk
                   value: '{#DISKDEVICE}'
-                - tag: Metrics
-                  value: IO
           graph_prototypes:
             - uuid: 32a825d62d8640f986e28694655f25db
               name: '{#DISKDEVICE}: Disk read/write throughput'
@@ -564,13 +483,9 @@ zabbix_export:
                   parameters:
                     - '8'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: FastPoll
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
             - uuid: 22ff06592b8644a2a1e0e969bab17eac
               name: 'Interface {#IFDESCR}: Bits sent (fast)'
@@ -590,13 +505,9 @@ zabbix_export:
                   parameters:
                     - '8'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: FastPoll
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
         - uuid: 06fb327aff674e1cb429b5c95c39563d
           name: 'Network interface discovery'
@@ -627,13 +538,9 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: Ethernet
-                - tag: Metrics
-                  value: Errors
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
               trigger_prototypes:
                 - uuid: 692a53690e984b548d5ab99f965b2b30
@@ -643,12 +550,10 @@ zabbix_export:
                   priority: AVERAGE
                   description: 'Interface {#IFDESCR} is experiencing a high number of RECEIVE errors. This may indicate bad cabling, duplex mismatch, or hardware issues.'
                   tags:
-                    - tag: Component
-                      value: Interface
-                    - tag: Interface
-                      value: Ethernet
-                    - tag: Symptoms
-                      value: HighErrorCount
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: d41dfad06e1b4efaa6a47a2c58317430
               name: 'Interface {#IFDESCR}: Bits received'
               type: SNMP_AGENT
@@ -668,13 +573,9 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: Ethernet
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
             - uuid: 809e9308de8943169024c66b5bd88903
               name: 'Interface {#IFDESCR}: Outbound packets with errors'
@@ -689,13 +590,9 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: Ethernet
-                - tag: Metrics
-                  value: Errors
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
               trigger_prototypes:
                 - uuid: 6d1ad7bc30bb4dc882e5057d79c4950b
@@ -705,12 +602,10 @@ zabbix_export:
                   priority: AVERAGE
                   description: 'Interface {#IFDESCR} is experiencing a high number of SEND errors. This may indicate bad cabling, duplex mismatch, or hardware issues.'
                   tags:
-                    - tag: Component
-                      value: Interface
-                    - tag: Interface
-                      value: Ethernet
-                    - tag: Symptoms
-                      value: HighErrorCount
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 1c7d336fe07746c199543159a8ce8ff9
               name: 'Interface {#IFDESCR}: Bits sent'
               type: SNMP_AGENT
@@ -729,13 +624,9 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: Ethernet
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
             - uuid: 57a29a91e29d49d8984a6f263cf625da
               name: 'Interface {#IFDESCR}: Operational status'
@@ -746,13 +637,9 @@ zabbix_export:
               valuemap:
                 name: interface.status.valuemap
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: Ethernet
-                - tag: Metrics
-                  value: Status
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
               trigger_prototypes:
                 - uuid: 3b0cb9c04da745d4b024e3f093a5a946
@@ -764,12 +651,8 @@ zabbix_export:
                   description: 'Interface {#IFDESCR} has changed to a down state. This may indicate a physical disconnect or link loss. Interfaces that were already down when first polled, such as unused ports, do not raise this.'
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: Interface
-                    - tag: Interface
-                      value: Ethernet
-                    - tag: Symptom
-                      value: Flap/Down
+                    - tag: scope
+                      value: availability
           graph_prototypes:
             - uuid: 8c8a66a5190746db8d519d479803d17f
               name: 'Interface {#IFDESCR}: Network traffic'
@@ -826,10 +709,8 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Memory
-                - tag: Metrics
-                  value: Performance
+                - tag: component
+                  value: memory
             - uuid: 5978dff9187342bbb6da7e8128c88e8e
               name: 'Memory [{#HRSTORAGEDESCR}]: Space: Used'
               type: SNMP_AGENT
@@ -844,10 +725,8 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Memory
-                - tag: Metrics
-                  value: Performance
+                - tag: component
+                  value: memory
           graph_prototypes:
             - uuid: 8bfdf7e6cd1449f6aff2ce5c2195f40d
               name: 'Memory [{#HRSTORAGEDESCR}]: Space utilization chart'
@@ -889,10 +768,10 @@ zabbix_export:
               history: 30d
               description: 'Number of active processes matching {#PROCESSNAME} currently running.'
               tags:
-                - tag: Component
-                  value: Processes
-                - tag: Metrics
-                  value: Performance
+                - tag: component
+                  value: os
+                - tag: process
+                  value: '{#PROCESSNAME}'
               trigger_prototypes:
                 - uuid: 9136ac07279e4fb8857fd58fc25592d8
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.process.count[{#PROCESSINDEX}],#5)=0'
@@ -901,9 +780,8 @@ zabbix_export:
                   description: 'No instances of {#PROCESSNAME} detected over 5 samples. Process may have crashed or failed to start.'
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: Processes
-                    - tag: Symptoms
+                    - tag: scope
+                      value: availability
                 - uuid: 9cb53a445c5f472c91b5138f1218816a
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.process.count[{#PROCESSINDEX}],#5)< {$UNIFI_PROCESS_MIN:"{#PROCESSNAME}"}'
                   name: 'UniFi: Process {#PROCESSNAME}: Too few processes running'
@@ -912,9 +790,8 @@ zabbix_export:
                   description: 'Average number of running {#PROCESSNAME} processes over 5 samples is below expected threshold.'
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: Processes
-                    - tag: Symptoms
+                    - tag: scope
+                      value: availability
                 - uuid: 8f6eb41b9e0b43479c1bb2dcd114eb14
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.process.count[{#PROCESSINDEX}],#5)> {$UNIFI_PROCESS_MAX:"{#PROCESSNAME}"}'
                   name: 'UniFi: Process {#PROCESSNAME}: Too many processes running'
@@ -923,9 +800,8 @@ zabbix_export:
                   description: 'Average process count over 5 samples for {#PROCESSNAME} exceeds expected range.'
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: Processes
-                    - tag: Symptoms
+                    - tag: scope
+                      value: performance
         - uuid: e3713ab35f174dd6813c058b36eb91a5
           name: 'Route discovery'
           type: SNMP_AGENT
@@ -948,10 +824,10 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Routing
-                - tag: Route-Destination
-                  value: '{#ROUTEDEST}{#ROUTEMASK}'
+                - tag: component
+                  value: network
+                - tag: route
+                  value: '{#ROUTEDEST}/{#ROUTEMASK}'
             - uuid: a09a10d1072547e78743dd68170c3377
               name: 'Route {#ROUTEDEST}/{#ROUTEMASK}: Metric'
               type: SNMP_AGENT
@@ -965,10 +841,10 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Routing
-                - tag: Route-Destination
-                  value: '{#ROUTEDEST}{#ROUTEMASK}'
+                - tag: component
+                  value: network
+                - tag: route
+                  value: '{#ROUTEDEST}/{#ROUTEMASK}'
             - uuid: 8a9055e8f137438d9d38f89de0ee5af1
               name: 'Route {#ROUTEDEST}/{#ROUTEMASK}: Next hop'
               type: SNMP_AGENT
@@ -984,9 +860,9 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Routing
-                - tag: Route-Destination
+                - tag: component
+                  value: network
+                - tag: route
                   value: '{#ROUTEDEST}/{#ROUTEMASK}'
             - uuid: 4c04281fea6e414c855a8097ace951f8
               name: 'Route {#ROUTEDEST}/{#ROUTEMASK}: Type'
@@ -1003,9 +879,9 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Routing
-                - tag: Route-Destination
+                - tag: component
+                  value: network
+                - tag: route
                   value: '{#ROUTEDEST}/{#ROUTEMASK}'
           trigger_prototypes:
             - uuid: 5238a27d2a8146ac8d16fe25e44a7d0b
@@ -1021,12 +897,8 @@ zabbix_export:
                 This may indicate BGP convergence, VPN tunnel drop or fallback routing.
               manual_close: 'YES'
               tags:
-                - tag: Component
-                  value: Routing
-                - tag: Route
-                  value: '{#ROUTEDEST}/{#ROUTEMASK}'
-                - tag: Type
-                  value: PathChange
+                - tag: scope
+                  value: notice
           preprocessing:
             - type: STR_REPLACE
               parameters:
@@ -1195,13 +1067,9 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: VLAN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VLAN
+                - tag: component
+                  value: network
+                - tag: vlan
                   value: '{#VLANID}'
             - uuid: 9f094d5c80b34cb5a580ad0f41fdd78d
               name: 'VLAN {#VLANID}: Bits sent'
@@ -1222,13 +1090,9 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: VLAN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VLAN
+                - tag: component
+                  value: network
+                - tag: vlan
                   value: '{#VLANID}'
             - uuid: 24eceb0f0ee34baf8543e6bf821d9260
               name: 'VLAN {#VLANID}: Inbound packets with errors'
@@ -1243,13 +1107,9 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: VLAN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VLAN
+                - tag: component
+                  value: network
+                - tag: vlan
                   value: '{#VLANID}'
               trigger_prototypes:
                 - uuid: 2e20cf0f2b25465ebea2488eb737a547
@@ -1259,14 +1119,10 @@ zabbix_export:
                   priority: AVERAGE
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: Interface
-                    - tag: Interface
-                      value: VLAN
-                    - tag: Symptom
-                      value: Config/Trunk
-                    - tag: VLAN
-                      value: '{#VLANID}'
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 7c12699b501a4252848dffbd8b8f4af8
               name: 'VLAN {#VLANID}: Outbound packets with errors'
               type: SNMP_AGENT
@@ -1280,13 +1136,9 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: VLAN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VLAN
+                - tag: component
+                  value: network
+                - tag: vlan
                   value: '{#VLANID}'
               trigger_prototypes:
                 - uuid: 3a51ad9b9c484e4daec8d0c8d4b4b457
@@ -1296,14 +1148,10 @@ zabbix_export:
                   priority: AVERAGE
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: Interface
-                    - tag: Interface
-                      value: VLAN
-                    - tag: Symptom
-                      value: Config/Trunk
-                    - tag: VLAN
-                      value: '{#VLANID}'
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: b83a1f2c9d4e4a7f8c5d3e1b2a6f9045
               name: 'VLAN {#VLANID}: Operational status'
               type: SNMP_AGENT
@@ -1313,13 +1161,9 @@ zabbix_export:
               valuemap:
                 name: interface.status.valuemap
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: VLAN
-                - tag: Metrics
-                  value: Status
-                - tag: VLAN
+                - tag: component
+                  value: network
+                - tag: vlan
                   value: '{#VLANID}'
               trigger_prototypes:
                 - uuid: c94b2e3d8f5a4b6e9d1c7f0a3e5b8247
@@ -1329,14 +1173,8 @@ zabbix_export:
                   description: 'VLAN {#VLANID} interface has been in a down state for at least 5 minutes. This may indicate a trunk misconfiguration or upstream link failure.'
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: Interface
-                    - tag: Interface
-                      value: VLAN
-                    - tag: Symptom
-                      value: Flap/Down
-                    - tag: VLAN
-                      value: '{#VLANID}'
+                    - tag: scope
+                      value: availability
           graph_prototypes:
             - uuid: 40477aefd58d410cbb6341eb1efaf388
               name: 'VLAN {#VLANID}: Network traffic'
@@ -1411,12 +1249,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VPN-Type-Type
-                  value: L2TP
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: l2tp
             - uuid: ecf4fe40c3f544fea344de6e83f26318
               name: 'VPN {#IFDESCR}: Inbound packets with errors'
               type: SNMP_AGENT
@@ -1429,12 +1267,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: VPN-Type
-                  value: L2TP
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: l2tp
               trigger_prototypes:
                 - uuid: a19dc2b3062b4686a5156d625d091fe4
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.l2tp.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -1443,12 +1281,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: L2TP
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 56b6f6f2453a41398cf38ca9fde57205
               name: 'VPN {#IFDESCR}: Bits sent'
               type: SNMP_AGENT
@@ -1467,12 +1303,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VPN-Type
-                  value: L2TP
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: l2tp
             - uuid: b28a0e37c1b54bfb9377aad5ec707e85
               name: 'VPN {#IFDESCR}: Outbound packets with errors'
               type: SNMP_AGENT
@@ -1485,12 +1321,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: VPN-Type
-                  value: L2TP
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: l2tp
               trigger_prototypes:
                 - uuid: 26cbf1bff59e41b7960a54a106490239
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.l2tp.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -1499,12 +1335,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: L2TP
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 3bcafad82dc848ac8b87f3f4598ee473
               name: 'VPN {#IFDESCR}: Operational status'
               type: SNMP_AGENT
@@ -1514,12 +1348,12 @@ zabbix_export:
               valuemap:
                 name: interface.status.valuemap
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Status
-                - tag: VPN-Type
-                  value: L2TP
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: l2tp
               trigger_prototypes:
                 - uuid: ceb08ec6d0934b6ab8e60c809ead90a4
                   expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.l2tp.status["{#IFDESCR}"],5m)=2'
@@ -1530,14 +1364,8 @@ zabbix_export:
                     Check remote peer availability or authentication settings.
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Metrics
-                      value: Status
-                    - tag: Symptoms
-                      value: Flap
-                    - tag: VPN-Type
-                      value: L2TP
+                    - tag: scope
+                      value: availability
           graph_prototypes:
             - uuid: ea54c6f4ffff4f05a2c43d2371dc9638
               name: 'L2TP VPN {#IFDESCR}: Network traffic'
@@ -1602,12 +1430,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VPN-Type
-                  value: OpenVPN
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: openvpn
             - uuid: 831234e26fbc47019d523757c63ad290
               name: 'VPN {#IFDESCR}: Inbound packets with errors'
               type: SNMP_AGENT
@@ -1620,12 +1448,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: VPN-Type
-                  value: OpenVPN
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: openvpn
               trigger_prototypes:
                 - uuid: 64475fc2f11047199fc11c30bd5d25e6
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.openvpn.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -1634,12 +1462,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: OpenVPN
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 77dbcf41ef124a97b5b05b9e2807ccfb
               name: 'VPN {#IFDESCR}: Bits sent'
               type: SNMP_AGENT
@@ -1658,12 +1484,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VPN-Type
-                  value: OpenVPN
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: openvpn
             - uuid: fc4e8d20769a47c18dfcbc33d64677db
               name: 'VPN {#IFDESCR}: Outbound packets with errors'
               type: SNMP_AGENT
@@ -1676,12 +1502,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: VPN-Type
-                  value: OpenVPN
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: openvpn
               trigger_prototypes:
                 - uuid: a855d79ed1db420ebc3630921f0c00ee
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.openvpn.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -1690,12 +1516,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: OpenVPN
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: f89b807cae944a04acf7148e07389325
               name: 'VPN {#IFDESCR}: Operational status'
               type: SNMP_AGENT
@@ -1705,12 +1529,12 @@ zabbix_export:
               valuemap:
                 name: interface.status.valuemap
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Status
-                - tag: VPN-Type
-                  value: OpenVPN
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: openvpn
               trigger_prototypes:
                 - uuid: ca69baa1f9f34cf6844c1385a615bbb0
                   expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.openvpn.status["{#IFDESCR}"],5m)=2'
@@ -1721,14 +1545,8 @@ zabbix_export:
                     Check remote peer availability or authentication settings.
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Metrics
-                      value: Status
-                    - tag: Symptoms
-                      value: Flap
-                    - tag: VPN-Type
-                      value: OpenVPN
+                    - tag: scope
+                      value: availability
           graph_prototypes:
             - uuid: ab98bdbcb7b74a588ea28f8587bc8af4
               name: 'OpenVPN {#IFDESCR}: Network traffic'
@@ -1793,12 +1611,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VPN-Type
-                  value: Policy
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: policy
             - uuid: 16775155033d420abc1e1aa721ccf42b
               name: 'VPN {#IFDESCR}: Inbound packets with errors'
               type: SNMP_AGENT
@@ -1811,12 +1629,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: VPN-Type
-                  value: Policy
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: policy
               trigger_prototypes:
                 - uuid: 805e65d295a94f6e944aaa83a78c0c83
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.policy.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -1825,12 +1643,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: Policy
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: da1673b61bf54a87b63fd9fc19443ab7
               name: 'VPN {#IFDESCR}: Bits sent'
               type: SNMP_AGENT
@@ -1849,12 +1665,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VPN-Type
-                  value: Policy
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: policy
             - uuid: 697dbac948a94cf4be2b5358e2c96170
               name: 'VPN {#IFDESCR}: Outbound packets with errors'
               type: SNMP_AGENT
@@ -1867,12 +1683,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: VPN-Type
-                  value: Policy
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: policy
               trigger_prototypes:
                 - uuid: 7f04e0f3bd0d47ca8b02b35b39340f54
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.policy.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -1881,12 +1697,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: Policy
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: f01f0356cdcc409a864db163a9ed5362
               name: 'VPN {#IFDESCR}: Operational status'
               type: SNMP_AGENT
@@ -1896,12 +1710,12 @@ zabbix_export:
               valuemap:
                 name: interface.status.valuemap
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Status
-                - tag: VPN-Type
-                  value: Policy
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: policy
               trigger_prototypes:
                 - uuid: 2eade4d28da64a4d8b59204d86bbecb5
                   expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.policy.status["{#IFDESCR}"],5m)=2'
@@ -1912,14 +1726,8 @@ zabbix_export:
                     Check remote peer availability or authentication settings.
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Metrics
-                      value: Status
-                    - tag: Symptoms
-                      value: Flap
-                    - tag: VPN-Type
-                      value: Policy
+                    - tag: scope
+                      value: availability
           graph_prototypes:
             - uuid: 3a5478bac279473887908f328cf3961f
               name: 'Policy VPN {#IFDESCR}: Network traffic'
@@ -1984,12 +1792,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VPN-Type
-                  value: PPTP
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: pptp
             - uuid: 72e7a8fd417246f18d63b881d6297128
               name: 'VPN {#IFDESCR}: Inbound packets with errors'
               type: SNMP_AGENT
@@ -2002,12 +1810,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: VPN-Type
-                  value: PPTP
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: pptp
               trigger_prototypes:
                 - uuid: e0682324906948bd8e79e85f8a7f3b24
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.pptp.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -2016,12 +1824,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: PPTP
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 67066d50872f4ced8fd24133a2651045
               name: 'VPN {#IFDESCR}: Bits sent'
               type: SNMP_AGENT
@@ -2040,12 +1846,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VPN-Type
-                  value: PPTP
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: pptp
             - uuid: 972f854a85b946a8a27a1b6c3d6d9bf9
               name: 'VPN {#IFDESCR}: Outbound packets with errors'
               type: SNMP_AGENT
@@ -2058,12 +1864,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: VPN-Type
-                  value: PPTP
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: pptp
               trigger_prototypes:
                 - uuid: dd09671e33ea45ff924a392c3b0e06b0
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.pptp.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -2072,12 +1878,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: PPTP
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 24c9503d22a24a7ead21f8511935dae2
               name: 'VPN {#IFDESCR}: Operational status'
               type: SNMP_AGENT
@@ -2087,12 +1891,12 @@ zabbix_export:
               valuemap:
                 name: interface.status.valuemap
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Status
-                - tag: VPN-Type
-                  value: PPTP
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: pptp
               trigger_prototypes:
                 - uuid: 9559f8b9f85442919c46a70b31f1774f
                   expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.pptp.status["{#IFDESCR}"],5m)=2'
@@ -2103,14 +1907,8 @@ zabbix_export:
                     Check remote peer availability or authentication settings.
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Metrics
-                      value: Status
-                    - tag: Symptoms
-                      value: Flap
-                    - tag: VPN-Type
-                      value: PPTP
+                    - tag: scope
+                      value: availability
           graph_prototypes:
             - uuid: 8fddb867a90544d3a6cfb1482d3a44f6
               name: 'PPTP VPN {#IFDESCR}: Network traffic'
@@ -2174,14 +1972,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: Route
+                - tag: vpn
+                  value: route
             - uuid: 89e38e03781b42e5935c6c51060a067d
               name: 'VPN {#IFDESCR}: Inbound packets with errors'
               type: SNMP_AGENT
@@ -2194,14 +1990,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: Route
+                - tag: vpn
+                  value: route
               trigger_prototypes:
                 - uuid: fc0a0dab7bd04e2bb6d304aee1f4e9bd
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.route.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -2210,12 +2004,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: Route
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: ab9377e166cc487695015c4f839e20d0
               name: 'VPN {#IFDESCR}: Bits sent'
               type: SNMP_AGENT
@@ -2234,12 +2026,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VPN-Type
-                  value: Route
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: route
             - uuid: 6949d04d8c1c455c8e2921288d378f47
               name: 'VPN {#IFDESCR}: Outbound packets with errors'
               type: SNMP_AGENT
@@ -2252,14 +2044,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: Route
+                - tag: vpn
+                  value: route
               trigger_prototypes:
                 - uuid: 95502fa4fe694c5f89718566ac409efb
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.route.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -2268,12 +2058,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: Route
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: b6d94355ad1e410184bac6ae5af1de3f
               name: 'VPN {#IFDESCR}: Operational status'
               type: SNMP_AGENT
@@ -2284,14 +2072,12 @@ zabbix_export:
               valuemap:
                 name: interface.status.valuemap
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Status
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: Route
+                - tag: vpn
+                  value: route
               trigger_prototypes:
                 - uuid: 89c5d814eeee4b98913ca1a78fed718d
                   expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.route.status["{#IFDESCR}"],5m)=2'
@@ -2302,14 +2088,8 @@ zabbix_export:
                     Check remote peer availability or authentication settings.
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Metrics
-                      value: Availability
-                    - tag: Symptoms
-                      value: Flap
-                    - tag: VPN-Type
-                      value: Route
+                    - tag: scope
+                      value: availability
           graph_prototypes:
             - uuid: 6254f464c55e48829f9f984d6a1a0d48
               name: 'Route VPN {#IFDESCR}: Network traffic'
@@ -2374,14 +2154,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: Teleport
+                - tag: vpn
+                  value: teleport
             - uuid: 4fce2c75718a4594be5a5660940b984f
               name: 'VPN {#IFDESCR}: Inbound packets with errors'
               type: SNMP_AGENT
@@ -2394,14 +2172,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: Teleport
+                - tag: vpn
+                  value: teleport
               trigger_prototypes:
                 - uuid: 8ca6a38ba2974915a8db9c1d5c043648
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.teleport.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -2410,12 +2186,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: Teleport
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 5531dc30e45442b2ae3f928e9122cf82
               name: 'VPN {#IFDESCR}: Bits sent'
               type: SNMP_AGENT
@@ -2434,12 +2208,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: VPN-Type
-                  value: Teleport
+                - tag: component
+                  value: network
+                - tag: interface
+                  value: '{#IFDESCR}'
+                - tag: vpn
+                  value: teleport
             - uuid: 74efb4dacba7478e9a0c218af5a2e873
               name: 'VPN {#IFDESCR}: Outbound packets with errors'
               type: SNMP_AGENT
@@ -2452,14 +2226,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Teleport
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: Route
+                - tag: vpn
+                  value: teleport
               trigger_prototypes:
                 - uuid: 2f951c0c12b04052bf4ba3aefca8e35c
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.teleport.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -2468,12 +2240,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: Teleport
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 59b602df23a847cfa3db973ca0ef4651
               name: 'VPN {#IFDESCR}: Operational status'
               type: SNMP_AGENT
@@ -2483,14 +2253,12 @@ zabbix_export:
               valuemap:
                 name: interface.status.valuemap
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Status
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: Teleport
+                - tag: vpn
+                  value: teleport
               trigger_prototypes:
                 - uuid: f231f3fc1c8f4706b24e0f634948ec76
                   expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.teleport.status["{#IFDESCR}"],5m)=2'
@@ -2501,14 +2269,8 @@ zabbix_export:
                     Check remote peer availability or authentication settings.
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Metrics
-                      value: Status
-                    - tag: Symptoms
-                      value: Flap
-                    - tag: VPN-Type
-                      value: Teleport
+                    - tag: scope
+                      value: availability
           graph_prototypes:
             - uuid: 9e351ef7d74b4af6b00b7ad2426d12f4
               name: 'Teleport VPN {#IFDESCR}: Network traffic'
@@ -2572,14 +2334,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: WireGuard
+                - tag: vpn
+                  value: wireguard
             - uuid: 680d8994b25940d1bca7c57dca73a8c1
               name: 'VPN {#IFDESCR}: Inbound packets with errors'
               type: SNMP_AGENT
@@ -2592,14 +2352,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: WireGuard
+                - tag: vpn
+                  value: wireguard
               trigger_prototypes:
                 - uuid: b3372752029843549fbf749784e9fae6
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.wireguard.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -2608,12 +2366,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: WireGuard
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 6c995b8b789e44908be952905baf63b2
               name: 'VPN {#IFDESCR}: Bits sent'
               type: SNMP_AGENT
@@ -2632,14 +2388,12 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: WireGuard
+                - tag: vpn
+                  value: wireguard
             - uuid: 27f0144156234fc3b1cd9c68bb3c2f89
               name: 'VPN {#IFDESCR}: Outbound packets with errors'
               type: SNMP_AGENT
@@ -2652,14 +2406,12 @@ zabbix_export:
                   parameters:
                     - ''
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Errors
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: WireGuard
+                - tag: vpn
+                  value: wireguard
               trigger_prototypes:
                 - uuid: 25f3d92c7645416583deee052d2caf2b
                   expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.wireguard.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
@@ -2668,12 +2420,10 @@ zabbix_export:
                   priority: WARNING
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Symptom
-                      value: Errors
-                    - tag: VPN-Type
-                      value: WireGuard
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: performance
             - uuid: 46b06909b0b64c8a88aff983940c1019
               name: 'VPN {#IFDESCR}: Operational status'
               type: SNMP_AGENT
@@ -2683,14 +2433,12 @@ zabbix_export:
               valuemap:
                 name: interface.status.valuemap
               tags:
-                - tag: Component
-                  value: VPN
-                - tag: Metrics
-                  value: Status
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
-                - tag: VPN-Type
-                  value: WireGuard
+                - tag: vpn
+                  value: wireguard
               trigger_prototypes:
                 - uuid: b89fe285f75140ea9fed6de4c09f25bc
                   expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.wireguard.status["{#IFDESCR}"],5m)=2'
@@ -2701,14 +2449,8 @@ zabbix_export:
                     Check remote peer availability or authentication settings.
                   manual_close: 'YES'
                   tags:
-                    - tag: Component
-                      value: VPN
-                    - tag: Metrics
-                      value: Status
-                    - tag: Symptoms
-                      value: Flap
-                    - tag: VPN-Type
-                      value: WireGuard
+                    - tag: scope
+                      value: availability
           graph_prototypes:
             - uuid: 9985f6b1c3d3408aa9459f172305873b
               name: 'WireGuard VPN {#IFDESCR}: Network traffic'
@@ -2762,13 +2504,9 @@ zabbix_export:
               trends: '0'
               description: 'Administrative alias for interface {#IFDESCR}, typically used for tagging in dashboards.'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: Extended
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
             - uuid: 46c8a1c722ef460086b1850834b5c5fa
               name: 'Extended interface {#IFDESCR}: Inbound packets with errors'
@@ -2785,13 +2523,9 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: Extended
-                - tag: Metrics
-                  value: Errors
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
             - uuid: 00c867de94254e409dc3b7b854858221
               name: 'Extended interface {#IFDESCR}: Outbound packets with errors'
@@ -2808,13 +2542,9 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: Extended
-                - tag: Metrics
-                  value: Errors
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
             - uuid: 08a9bb885e564efeb1dc50644c92c9b5
               name: 'Extended interface {#IFDESCR}: Bytes received'
@@ -2832,13 +2562,9 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: Extended
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
             - uuid: 16a6ef654deb4f0d82a9eadf3c730283
               name: 'Extended interface {#IFDESCR}: Bytes sent'
@@ -2856,13 +2582,9 @@ zabbix_export:
                   parameters:
                     - '3600'
               tags:
-                - tag: Component
-                  value: Interface
-                - tag: Interface
-                  value: Extended
-                - tag: Metrics
-                  value: Traffic
-                - tag: Name
+                - tag: component
+                  value: network
+                - tag: interface
                   value: '{#IFDESCR}'
           graph_prototypes:
             - uuid: 11ef4055cab04bb6b258e4858ed7bfa0
@@ -3204,19 +2926,10 @@ zabbix_export:
                       value: '1'
                     - type: STRING
                       name: item_tags.0.tag
-                      value: Component
+                      value: component
                     - type: STRING
                       name: item_tags.0.value
-                      value: Interface
-                    - type: INTEGER
-                      name: item_tags.1.operator
-                      value: '3'
-                    - type: STRING
-                      name: item_tags.1.tag
-                      value: Interface
-                    - type: STRING
-                      name: item_tags.1.value
-                      value: VLAN
+                      value: network
                     - type: STRING
                       name: primary_label
                       value: '{{ITEM.NAME}.regsub("^Interface (.+): Operational status$", "\1")}'
@@ -3353,10 +3066,10 @@ zabbix_export:
                       value: '1'
                     - type: STRING
                       name: item_tags.0.tag
-                      value: Interface
+                      value: component
                     - type: STRING
                       name: item_tags.0.value
-                      value: VLAN
+                      value: network
                     - type: STRING
                       name: primary_label
                       value: '{{ITEM.NAME}.regsub("^(VLAN [0-9]+): Operational status$", "\1")}'
@@ -3434,10 +3147,10 @@ zabbix_export:
                       value: '1'
                     - type: STRING
                       name: item_tags.0.tag
-                      value: Component
+                      value: component
                     - type: STRING
                       name: item_tags.0.value
-                      value: VPN
+                      value: network
                     - type: STRING
                       name: primary_label
                       value: '{{ITEM.NAME}.regsub("^VPN (.+): Operational status$", "\1")}'
@@ -3625,12 +3338,8 @@ zabbix_export:
       description: 'Memory utilization, counting buffers and cache as available, has stayed above the configured maximum for 5 minutes. This may indicate a memory leak, runaway process, or unexpected load.'
       manual_close: 'YES'
       tags:
-        - tag: Component
-          value: Memory
-        - tag: Metrics
-          value: Utilisation
-        - tag: Severity
-          value: Threshold
+        - tag: scope
+          value: capacity
     - uuid: 4f43238e00e74d03bf32b2de382f7bdd
       expression: 'last(/Ubiquiti UniFi Gateway by SNMP/system.uptime) > 1800 and last(/Ubiquiti UniFi Gateway by SNMP/unifi.swap.total) > 0 and (1 - avg(/Ubiquiti UniFi Gateway by SNMP/unifi.swap.available,#5) / last(/Ubiquiti UniFi Gateway by SNMP/unifi.swap.total)) * 100 > {$UNIFI_SWAP_USED_MAX}'
       name: 'UniFi: High swap space usage'
@@ -3639,9 +3348,5 @@ zabbix_export:
       description: 'Swap usage is above {$UNIFI_SWAP_USED_MAX}% averaged over 5 samples.  Indicates memory pressure or prolonged resource exhaustion.'
       manual_close: 'YES'
       tags:
-        - tag: Component
-          value: Swap
-        - tag: Metrics
-          value: Utilisation
-        - tag: Severity
-          value: Threshold
+        - tag: scope
+          value: capacity
