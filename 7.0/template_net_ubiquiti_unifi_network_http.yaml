@@ -1,0 +1,474 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 36bff6c29af64692839d077febfc7079
+      name: 'Templates/Network devices'
+  templates:
+    - uuid: 346a7e3f96724928b54d84e06e92d7d5
+      template: 'Ubiquiti UniFi Network by HTTP'
+      name: 'Ubiquiti UniFi Network by HTTP'
+      description: |
+        This template monitors the access points and switches of a UniFi site through the local UniFi Network Integration API of the gateway that runs the controller. Link it to the gateway host next to "Ubiquiti UniFi Gateway by SNMP". Tested on UDM-Pro and UDM-SE with UniFi Network on firmware 6.0.
+
+        Setup:
+        1. Create an API key in UniFi Network under Integrations.
+        2. Set {$UNIFI.API.KEY} on the gateway host.
+        3. If the host's interface address does not reach the controller's web interface (for example because it resolves to the WAN address), set {$UNIFI.API.URL}, for example https://172.30.0.1.
+        4. Optional: set {$UNIFI.DEVICE.DETAIL.MATCHES} to a regex of device names, for example ^Switch Core$, to also discover the ports of these devices.
+
+        The gateway itself is excluded by {$UNIFI.DEVICE.MODEL.NOT_MATCHES}, because the SNMP template already monitors it.
+      vendor:
+        name: SONN
+        version: 7.0-1
+      groups:
+        - name: 'Templates/Network devices'
+      items:
+        - uuid: a864df009ad744018070b33932721bd9
+          name: 'Get devices'
+          type: SCRIPT
+          key: unifi.network.get
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          params: |
+            var p = JSON.parse(value);
+            var base = (p.url || 'https://' + p.host).replace(/\/+$/, '') + '/proxy/network/integration/v1';
+
+            function get(path) {
+                var req = new HttpRequest();
+                req.addHeader('X-API-KEY: ' + p.key);
+                req.addHeader('Accept: application/json');
+                var body = req.get(base + path);
+                if (req.getStatus() !== 200) {
+                    throw 'HTTP ' + req.getStatus() + ' for ' + path + ': ' + String(body).substring(0, 200);
+                }
+                return JSON.parse(body);
+            }
+
+            // shortcut: no paging, a site with more than 200 devices loses the rest; page with offset when needed.
+            var sites = get('/sites?limit=200').data.filter(function (s) { return s.internalReference === p.site; });
+            if (sites.length !== 1) {
+                throw 'Site "' + p.site + '" not found';
+            }
+            var path = '/sites/' + sites[0].id + '/devices';
+            var detail = new RegExp(p.detail);
+            var devices = get(path + '?limit=200').data;
+
+            devices.forEach(function (d) {
+                // An offline device has no statistics; its items become unsupported while the state item reports it.
+                try { d.statistics = get(path + '/' + d.id + '/statistics/latest'); } catch (e) { d.statistics = null; }
+                if (detail.test(d.name)) {
+                    d.detail = get(path + '/' + d.id);
+                }
+            });
+
+            return JSON.stringify(devices);
+          description: 'Reads the devices of the site {$UNIFI.SITE} with their latest statistics, and the port details of devices matching {$UNIFI.DEVICE.DETAIL.MATCHES}.'
+          timeout: 30s
+          parameters:
+            - name: url
+              value: '{$UNIFI.API.URL}'
+            - name: host
+              value: '{HOST.CONN}'
+            - name: key
+              value: '{$UNIFI.API.KEY}'
+            - name: site
+              value: '{$UNIFI.SITE}'
+            - name: detail
+              value: '{$UNIFI.DEVICE.DETAIL.MATCHES}'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 4c0912681f1c44c6a8767b6b7f7c448e
+          name: 'Number of devices'
+          type: DEPENDENT
+          key: unifi.network.devices.count
+          history: 7d
+          description: 'Number of devices on the site, including the gateway.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.length()
+          master_item:
+            key: unifi.network.get
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: f62b8d8d710344b094769c1e056494f6
+              expression: 'nodata(/Ubiquiti UniFi Network by HTTP/unifi.network.devices.count,{$UNIFI.API.NODATA.TIMEOUT})=1'
+              name: 'UniFi: Failed to get data from the UniFi Network API'
+              event_name: 'UniFi: Failed to get data from the UniFi Network API (for {$UNIFI.API.NODATA.TIMEOUT})'
+              priority: WARNING
+              description: 'The "Get devices" item has not returned data for {$UNIFI.API.NODATA.TIMEOUT}. Check its error in Latest data: a wrong {$UNIFI.API.KEY}, an unreachable {$UNIFI.API.URL}, or a site name that does not match {$UNIFI.SITE}.'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
+      discovery_rules:
+        - uuid: a0f238c97bbf4f4bbf60a24fd7cd68c3
+          name: 'Device discovery'
+          type: DEPENDENT
+          key: unifi.device.discovery
+          filter:
+            conditions:
+              - macro: '{#DEVICE.MODEL}'
+                value: '{$UNIFI.DEVICE.MODEL.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+                formulaid: A
+          description: 'Discovers the access points and switches of the site. Devices whose model matches {$UNIFI.DEVICE.MODEL.NOT_MATCHES} are skipped.'
+          item_prototypes:
+            - uuid: 6936b49c19d846acaf4d9accf1c2fc4f
+              name: 'Device [{#DEVICE.NAME}]: CPU utilization'
+              type: DEPENDENT
+              key: 'unifi.device.cpu.util[{#DEVICE.ID}]'
+              value_type: FLOAT
+              units: '%'
+              description: 'CPU utilization of {#DEVICE.MODEL} {#DEVICE.NAME}.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.id==''{#DEVICE.ID}'')].statistics.cpuUtilizationPct.first()'
+              master_item:
+                key: unifi.network.get
+              tags:
+                - tag: component
+                  value: cpu
+                - tag: device
+                  value: '{#DEVICE.NAME}'
+              trigger_prototypes:
+                - uuid: 4cc917c54f7a4d0cbbbf10cec379c494
+                  expression: 'min(/Ubiquiti UniFi Network by HTTP/unifi.device.cpu.util[{#DEVICE.ID}],5m)>{$UNIFI.DEVICE.CPU.UTIL.MAX}'
+                  name: 'UniFi: Device [{#DEVICE.NAME}]: High CPU utilization'
+                  event_name: 'UniFi: Device [{#DEVICE.NAME}]: High CPU utilization (over {$UNIFI.DEVICE.CPU.UTIL.MAX}% for 5m)'
+                  priority: WARNING
+                  description: 'The CPU utilization of the device has been above {$UNIFI.DEVICE.CPU.UTIL.MAX}% for 5 minutes.'
+                  tags:
+                    - tag: scope
+                      value: performance
+            - uuid: 4f3f2b7358814e46a1ae37f244fa589f
+              name: 'Device [{#DEVICE.NAME}]: Firmware update available'
+              type: DEPENDENT
+              key: 'unifi.device.firmware.updatable[{#DEVICE.ID}]'
+              description: 'Whether UniFi Network offers a firmware update for the device.'
+              valuemap:
+                name: 'UniFi firmware update'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.id==''{#DEVICE.ID}'')].firmwareUpdatable.first()'
+                - type: BOOL_TO_DECIMAL
+                  parameters:
+                    - ''
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1h
+              master_item:
+                key: unifi.network.get
+              tags:
+                - tag: component
+                  value: os
+                - tag: device
+                  value: '{#DEVICE.NAME}'
+              trigger_prototypes:
+                - uuid: ec4a4bfa881f4a66803c7ab72fc48d62
+                  expression: 'last(/Ubiquiti UniFi Network by HTTP/unifi.device.firmware.updatable[{#DEVICE.ID}])=1'
+                  name: 'UniFi: Device [{#DEVICE.NAME}]: Firmware update available'
+                  priority: INFO
+                  description: 'UniFi Network offers a firmware update for the device.'
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: notice
+            - uuid: f530d1b78d2d4e4bb5097d8b6ce89e27
+              name: 'Device [{#DEVICE.NAME}]: Firmware version'
+              type: DEPENDENT
+              key: 'unifi.device.firmware.version[{#DEVICE.ID}]'
+              value_type: CHAR
+              trends: '0'
+              description: 'Firmware version of the device.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.id==''{#DEVICE.ID}'')].firmwareVersion.first()'
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1d
+              master_item:
+                key: unifi.network.get
+              tags:
+                - tag: component
+                  value: os
+                - tag: device
+                  value: '{#DEVICE.NAME}'
+            - uuid: 0cfcf779ae8d490dac5e8ce61a9f0d6d
+              name: 'Device [{#DEVICE.NAME}]: Memory utilization'
+              type: DEPENDENT
+              key: 'unifi.device.memory.util[{#DEVICE.ID}]'
+              value_type: FLOAT
+              units: '%'
+              description: 'Memory utilization of the device.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.id==''{#DEVICE.ID}'')].statistics.memoryUtilizationPct.first()'
+              master_item:
+                key: unifi.network.get
+              tags:
+                - tag: component
+                  value: memory
+                - tag: device
+                  value: '{#DEVICE.NAME}'
+              trigger_prototypes:
+                - uuid: 8b5581abbf314c82979ecc6bcf62ef25
+                  expression: 'min(/Ubiquiti UniFi Network by HTTP/unifi.device.memory.util[{#DEVICE.ID}],5m)>{$UNIFI.DEVICE.MEMORY.UTIL.MAX}'
+                  name: 'UniFi: Device [{#DEVICE.NAME}]: High memory utilization'
+                  event_name: 'UniFi: Device [{#DEVICE.NAME}]: High memory utilization (over {$UNIFI.DEVICE.MEMORY.UTIL.MAX}% for 5m)'
+                  priority: AVERAGE
+                  description: 'The memory utilization of the device has been above {$UNIFI.DEVICE.MEMORY.UTIL.MAX}% for 5 minutes.'
+                  tags:
+                    - tag: scope
+                      value: capacity
+            - uuid: 8de7dee42b7b4879abd5c0d86bf2b161
+              name: 'Device [{#DEVICE.NAME}]: State'
+              type: DEPENDENT
+              key: 'unifi.device.state[{#DEVICE.ID}]'
+              value_type: CHAR
+              trends: '0'
+              description: 'Connection state of the device as UniFi Network reports it, for example ONLINE or OFFLINE.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.id==''{#DEVICE.ID}'')].state.first()'
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1h
+              master_item:
+                key: unifi.network.get
+              tags:
+                - tag: component
+                  value: system
+                - tag: device
+                  value: '{#DEVICE.NAME}'
+              trigger_prototypes:
+                - uuid: b0fe74bb24464d6a856c34e860b7c1ad
+                  expression: 'last(/Ubiquiti UniFi Network by HTTP/unifi.device.state[{#DEVICE.ID}])<>"ONLINE"'
+                  name: 'UniFi: Device [{#DEVICE.NAME}]: Not online'
+                  event_name: 'UniFi: Device [{#DEVICE.NAME}]: Not online (state {ITEM.LASTVALUE1})'
+                  priority: AVERAGE
+                  description: 'UniFi Network does not report the device as ONLINE, so it is offline, updating or being provisioned.'
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: 7840292e35fa4644be0bdb672c814ddb
+              name: 'Device [{#DEVICE.NAME}]: Uplink bits received'
+              type: DEPENDENT
+              key: 'unifi.device.uplink.rx[{#DEVICE.ID}]'
+              units: bps
+              description: 'Receive rate on the uplink of the device.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.id==''{#DEVICE.ID}'')].statistics.uplink.rxRateBps.first()'
+              master_item:
+                key: unifi.network.get
+              tags:
+                - tag: component
+                  value: network
+                - tag: device
+                  value: '{#DEVICE.NAME}'
+            - uuid: a4e950f9632049c0a0a608d272e0d953
+              name: 'Device [{#DEVICE.NAME}]: Uplink bits sent'
+              type: DEPENDENT
+              key: 'unifi.device.uplink.tx[{#DEVICE.ID}]'
+              units: bps
+              description: 'Transmit rate on the uplink of the device.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.id==''{#DEVICE.ID}'')].statistics.uplink.txRateBps.first()'
+              master_item:
+                key: unifi.network.get
+              tags:
+                - tag: component
+                  value: network
+                - tag: device
+                  value: '{#DEVICE.NAME}'
+            - uuid: 4ae559239ecd4aec84ed984225e6a091
+              name: 'Device [{#DEVICE.NAME}]: Uptime'
+              type: DEPENDENT
+              key: 'unifi.device.uptime[{#DEVICE.ID}]'
+              units: uptime
+              description: 'Time since the device started.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.id==''{#DEVICE.ID}'')].statistics.uptimeSec.first()'
+              master_item:
+                key: unifi.network.get
+              tags:
+                - tag: component
+                  value: system
+                - tag: device
+                  value: '{#DEVICE.NAME}'
+              trigger_prototypes:
+                - uuid: 4e4d588bcca040e0a732ae9c1b0d9c82
+                  expression: 'last(/Ubiquiti UniFi Network by HTTP/unifi.device.uptime[{#DEVICE.ID}])<10m'
+                  name: 'UniFi: Device [{#DEVICE.NAME}]: Has been restarted'
+                  event_name: 'UniFi: Device [{#DEVICE.NAME}]: Has been restarted (uptime < 10m)'
+                  priority: WARNING
+                  description: 'The device uptime is less than 10 minutes.'
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: notice
+          master_item:
+            key: unifi.network.get
+          lld_macro_paths:
+            - lld_macro: '{#DEVICE.ID}'
+              path: $.id
+            - lld_macro: '{#DEVICE.MODEL}'
+              path: $.model
+            - lld_macro: '{#DEVICE.NAME}'
+              path: $.name
+        - uuid: 3daefce3a7ed4da7b9ff3cc012c23104
+          name: 'Port discovery'
+          type: DEPENDENT
+          key: unifi.port.discovery
+          description: 'Discovers the switch ports of devices whose name matches {$UNIFI.DEVICE.DETAIL.MATCHES}. Nothing is discovered by default.'
+          item_prototypes:
+            - uuid: a63a5c3f3d50428a8dca602be77d9716
+              name: 'Device [{#DEVICE.NAME}]: Port {#PORT.IDX}: Operational status'
+              type: DEPENDENT
+              key: 'unifi.port.state[{#DEVICE.ID},{#PORT.IDX}]'
+              value_type: CHAR
+              trends: '0'
+              description: 'Link state of {#PORT.CONNECTOR} port {#PORT.IDX}, UP or DOWN.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.id==''{#DEVICE.ID}'')].detail.interfaces.ports[?(@.idx=={#PORT.IDX})].state.first()'
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1h
+              master_item:
+                key: unifi.network.get
+              tags:
+                - tag: component
+                  value: network
+                - tag: device
+                  value: '{#DEVICE.NAME}'
+                - tag: port
+                  value: '{#PORT.IDX}'
+              trigger_prototypes:
+                - uuid: 5206fc918f9b4762b7ebaf4edf1c1691
+                  expression: 'last(/Ubiquiti UniFi Network by HTTP/unifi.port.state[{#DEVICE.ID},{#PORT.IDX}])="DOWN" and last(/Ubiquiti UniFi Network by HTTP/unifi.port.state[{#DEVICE.ID},{#PORT.IDX}],#2)="UP"'
+                  recovery_mode: RECOVERY_EXPRESSION
+                  recovery_expression: 'last(/Ubiquiti UniFi Network by HTTP/unifi.port.state[{#DEVICE.ID},{#PORT.IDX}])="UP"'
+                  name: 'UniFi: Device [{#DEVICE.NAME}]: Port {#PORT.IDX}: Link down'
+                  priority: WARNING
+                  description: 'The port was UP and is now DOWN. Ports that were never up do not raise this.'
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: f4d3f434ecf54b848b428a2f31074434
+              name: 'Device [{#DEVICE.NAME}]: Port {#PORT.IDX}: Speed'
+              type: DEPENDENT
+              key: 'unifi.port.speed[{#DEVICE.ID},{#PORT.IDX}]'
+              units: bps
+              description: 'Negotiated speed of port {#PORT.IDX}; the port supports up to {#PORT.MAXSPEED} Mbps. A DOWN port reports 10 Mbps.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.id==''{#DEVICE.ID}'')].detail.interfaces.ports[?(@.idx=={#PORT.IDX})].speedMbps.first()'
+                - type: MULTIPLIER
+                  parameters:
+                    - '1000000'
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1h
+              master_item:
+                key: unifi.network.get
+              tags:
+                - tag: component
+                  value: network
+                - tag: device
+                  value: '{#DEVICE.NAME}'
+                - tag: port
+                  value: '{#PORT.IDX}'
+          trigger_prototypes:
+            - uuid: d3cefa0b36de45c19693964630186d4d
+              expression: 'change(/Ubiquiti UniFi Network by HTTP/unifi.port.speed[{#DEVICE.ID},{#PORT.IDX}])<0 and last(/Ubiquiti UniFi Network by HTTP/unifi.port.state[{#DEVICE.ID},{#PORT.IDX}])="UP"'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'change(/Ubiquiti UniFi Network by HTTP/unifi.port.speed[{#DEVICE.ID},{#PORT.IDX}])>0 or last(/Ubiquiti UniFi Network by HTTP/unifi.port.state[{#DEVICE.ID},{#PORT.IDX}])="DOWN"'
+              name: 'UniFi: Device [{#DEVICE.NAME}]: Port {#PORT.IDX}: Speed has dropped'
+              event_name: 'UniFi: Device [{#DEVICE.NAME}]: Port {#PORT.IDX}: Speed has dropped (now {ITEM.LASTVALUE1})'
+              priority: INFO
+              description: 'The port is still up but negotiated a lower speed than before, which often means a bad cable or a renegotiation.'
+              manual_close: 'YES'
+              dependencies:
+                - name: 'UniFi: Device [{#DEVICE.NAME}]: Port {#PORT.IDX}: Link down'
+                  expression: 'last(/Ubiquiti UniFi Network by HTTP/unifi.port.state[{#DEVICE.ID},{#PORT.IDX}])="DOWN" and last(/Ubiquiti UniFi Network by HTTP/unifi.port.state[{#DEVICE.ID},{#PORT.IDX}],#2)="UP"'
+                  recovery_expression: 'last(/Ubiquiti UniFi Network by HTTP/unifi.port.state[{#DEVICE.ID},{#PORT.IDX}])="UP"'
+              tags:
+                - tag: scope
+                  value: performance
+          master_item:
+            key: unifi.network.get
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var lld = [];
+                  JSON.parse(value).forEach(function (d) {
+                      var ports = d.detail && d.detail.interfaces && d.detail.interfaces.ports;
+                      (ports || []).forEach(function (p) {
+                          lld.push({
+                              '{#DEVICE.ID}': d.id,
+                              '{#DEVICE.NAME}': d.name,
+                              '{#PORT.IDX}': p.idx,
+                              '{#PORT.CONNECTOR}': p.connector,
+                              '{#PORT.MAXSPEED}': p.maxSpeedMbps
+                          });
+                      });
+                  });
+                  return JSON.stringify(lld);
+      tags:
+        - tag: class
+          value: network
+        - tag: target
+          value: unifi
+      macros:
+        - macro: '{$UNIFI.API.KEY}'
+          type: SECRET_TEXT
+          description: 'API key from UniFi Network (Integrations). Set it on the host.'
+        - macro: '{$UNIFI.API.NODATA.TIMEOUT}'
+          value: 10m
+          description: 'Time without data from the API before "Failed to get data from the UniFi Network API" fires.'
+        - macro: '{$UNIFI.API.URL}'
+          description: 'Base URL of the controller, for example https://172.30.0.1. Empty means https://{HOST.CONN}.'
+        - macro: '{$UNIFI.DEVICE.CPU.UTIL.MAX}'
+          value: '90'
+          description: 'CPU utilization in % above which "High CPU utilization" fires.'
+        - macro: '{$UNIFI.DEVICE.DETAIL.MATCHES}'
+          value: CHANGE_IF_NEEDED
+          description: 'Regex of device names whose ports are discovered, for example ^Switch Core$. The default matches nothing.'
+        - macro: '{$UNIFI.DEVICE.MEMORY.UTIL.MAX}'
+          value: '90'
+          description: 'Memory utilization in % above which "High memory utilization" fires.'
+        - macro: '{$UNIFI.DEVICE.MODEL.NOT_MATCHES}'
+          value: '^(UDM|UniFi Dream Machine|UCG|UXG)'
+          description: 'Regex of device models that are not discovered. The default skips gateways, which the SNMP template monitors.'
+        - macro: '{$UNIFI.SITE}'
+          value: default
+          description: 'Internal reference of the UniFi site to monitor, as in the site URL. The first site is called default.'
+      valuemaps:
+        - uuid: 9753d4adb202471b9f73b9d950ec059f
+          name: 'UniFi firmware update'
+          mappings:
+            - value: '0'
+              newvalue: 'No'
+            - value: '1'
+              newvalue: 'Yes'
