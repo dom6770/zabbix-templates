@@ -1,12 +1,12 @@
 zabbix_export:
   version: '7.0'
   template_groups:
-    - uuid: c5381dc540504dbba10e2d300554e4cd
-      name: Firewall
+    - uuid: 36bff6c29af64692839d077febfc7079
+      name: 'Templates/Network devices'
   templates:
     - uuid: 56f842074baf4904a12b5bf3cbafda82
-      template: 'UniFi Firewall'
-      name: 'UniFi Firewall'
+      template: 'Ubiquiti UniFi Gateway by SNMP'
+      name: 'Ubiquiti UniFi Gateway by SNMP'
       description: |
         Overview
         This template monitors Ubiquiti UniFi gateways using SNMP. Tested on UDM-Pro and UDM-SE running UniFi OS 5.1 with SNMPv3.
@@ -57,7 +57,7 @@ zabbix_export:
         name: Ubiquiti
         version: 4.x
       groups:
-        - name: Firewall
+        - name: 'Templates/Network devices'
       items:
         - uuid: 606d32919a37442da1d30e4704e8d6db
           name: 'System contact'
@@ -117,14 +117,17 @@ zabbix_export:
               value: System
           triggers:
             - uuid: 633309d329b44b8d8aa5743a94f81250
-              expression: 'nodata(/UniFi Firewall/system.uptime,{$UNIFI_NODATA_TIMEOUT})=1'
-              name: 'UniFi: No SNMP data collection'
-              event_name: 'UniFi: No SNMP data collection (no data for {$UNIFI_NODATA_TIMEOUT})'
-              priority: AVERAGE
+              expression: 'nodata(/Ubiquiti UniFi Gateway by SNMP/system.uptime,{$UNIFI_NODATA_TIMEOUT})=1'
+              name: 'UniFi: System uptime not updating'
+              event_name: 'UniFi: System uptime not updating (no data for {$UNIFI_NODATA_TIMEOUT})'
+              priority: WARNING
               description: |
-                No sysUpTime value has been received for {$UNIFI_NODATA_TIMEOUT}, so SNMP polling of this device has stopped.
+                No sysUpTime value has been received for {$UNIFI_NODATA_TIMEOUT} while the SNMP interface still counts as available, so the device answers but its replies are rejected or this OID fails.
                 Check the item error in Latest data. With SNMPv3, a restart of the device's SNMP agent can leave the Zabbix server or proxy with stale engine boots/time; run "zabbix_server -R snmp_cache_reload" (or zabbix_proxy) to clear it.
               manual_close: 'YES'
+              dependencies:
+                - name: 'UniFi: SNMP is not available'
+                  expression: 'max(/Ubiquiti UniFi Gateway by SNMP/zabbix[host,snmp,available],{$UNIFI_SNMP_TIMEOUT})=0'
               tags:
                 - tag: Component
                   value: System
@@ -133,13 +136,13 @@ zabbix_export:
                 - tag: Symptom
                   value: NoData
             - uuid: bc1a707939cc4f1f9053b764da3576fd
-              expression: 'last(/UniFi Firewall/system.uptime)<{$UNIFI_UPTIME_MIN}'
+              expression: 'last(/Ubiquiti UniFi Gateway by SNMP/system.uptime)<{$UNIFI_UPTIME_MIN} or change(/Ubiquiti UniFi Gateway by SNMP/system.uptime)<0'
               name: 'UniFi: {HOST.NAME} has been restarted'
-              event_name: 'UniFi: {HOST.NAME} has been restarted (uptime < {$UNIFI_UPTIME_MIN}s)'
+              event_name: 'UniFi: {HOST.NAME} has been restarted (uptime {ITEM.LASTVALUE1})'
               priority: WARNING
               description: |
-                The SNMP uptime is below {$UNIFI_UPTIME_MIN} seconds, so the device or its SNMP agent has restarted.
-                sysUpTime counts from the agent start, so an SNMP settings change can also raise this.
+                The SNMP uptime is below {$UNIFI_UPTIME_MIN} seconds or went down since the last value, so the device or its SNMP agent has restarted. The second case catches a restart that happened while SNMP was not answering.
+                sysUpTime counts from the agent start, so an SNMP settings change can also raise this. It also wraps every ~497 days, which raises this once.
               manual_close: 'YES'
               tags:
                 - tag: Component
@@ -168,7 +171,7 @@ zabbix_export:
               value: Performance
           triggers:
             - uuid: f84dfd56bd6a4481b66117c84ee7cace
-              expression: 'avg(/UniFi Firewall/unifi.cpu.utilisation,#5)>{$UNIFI_CPU_UTIL_MAX}'
+              expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.cpu.utilisation,#5)>{$UNIFI_CPU_UTIL_MAX}'
               name: 'UniFi: High CPU utilization'
               event_name: 'UniFi: High CPU utilization (over {$UNIFI_CPU_UTIL_MAX}% for 5 samples)'
               priority: AVERAGE
@@ -289,7 +292,7 @@ zabbix_export:
               value: Sessions
           triggers:
             - uuid: db3943a9921c40669d810e72f581a7cb
-              expression: 'avg(/UniFi Firewall/unifi.sessions.active,#5)>{$UNIFI_SESSION_COUNT_MAX}'
+              expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.sessions.active,#5)>{$UNIFI_SESSION_COUNT_MAX}'
               name: 'UniFi: High number of active sessions'
               event_name: 'UniFi: High number of active sessions (over {$UNIFI_SESSION_COUNT_MAX} for 5 samples)'
               priority: AVERAGE
@@ -384,9 +387,36 @@ zabbix_export:
               value: IO
             - tag: Metrics
               value: Performance
+        - uuid: b30cafd1345f45ada0ef201ae62e8c45
+          name: 'SNMP availability'
+          type: INTERNAL
+          key: 'zabbix[host,snmp,available]'
+          description: 'Availability of the SNMP interface as Zabbix sees it across all SNMP items.'
+          valuemap:
+            name: zabbix.host.available
+          tags:
+            - tag: Component
+              value: System
+          triggers:
+            - uuid: a6cb18bd7bee41b0b161d5e6d647fe97
+              expression: 'max(/Ubiquiti UniFi Gateway by SNMP/zabbix[host,snmp,available],{$UNIFI_SNMP_TIMEOUT})=0'
+              name: 'UniFi: SNMP is not available'
+              event_name: 'UniFi: SNMP is not available (for {$UNIFI_SNMP_TIMEOUT})'
+              priority: AVERAGE
+              description: |
+                The SNMP interface has been unavailable for {$UNIFI_SNMP_TIMEOUT}, so the device does not answer SNMP requests.
+                If the device still answers ping, check the SNMP settings on the device. With SNMPv3, a restart of the device's SNMP agent can leave the Zabbix server or proxy with stale engine boots/time; run "zabbix_server -R snmp_cache_reload" (or zabbix_proxy) to clear it.
+              manual_close: 'YES'
+              tags:
+                - tag: Component
+                  value: System
+                - tag: Metrics
+                  value: Availability
+                - tag: Symptom
+                  value: NoData
       discovery_rules:
         - uuid: 61254f6b14f4466791cb49f77d5fef87
-          name: 'Disk I/O'
+          name: 'Block devices discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#DISKINDEX},.1.3.6.1.4.1.2021.13.15.1.1.1,{#DISKDEVICE},.1.3.6.1.4.1.2021.13.15.1.1.2]'
           key: unifi.diskio.discovery
@@ -495,16 +525,16 @@ zabbix_export:
                 - color: 199C0D
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.diskio.read.bytes[{#DISKINDEX}]'
                 - sortorder: '1'
                   color: EE4000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.diskio.write.bytes[{#DISKINDEX}]'
         - uuid: 81ebed8b9d7344c1afb3c6259cc7bf80
-          name: 'Interfaces (Fast poll)'
+          name: 'Network interface discovery (fast poll)'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.2.2.1.2]'
           key: unifi.fastif.discovery
@@ -569,7 +599,7 @@ zabbix_export:
                 - tag: Name
                   value: '{#IFDESCR}'
         - uuid: 06fb327aff674e1cb429b5c95c39563d
-          name: 'Interfaces (Ethernet and WAN)'
+          name: 'Network interface discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.31.1.1.1.1,{#IFTYPE},1.3.6.1.2.1.2.2.1.3]'
           key: unifi.interface.discovery
@@ -607,7 +637,7 @@ zabbix_export:
                   value: '{#IFDESCR}'
               trigger_prototypes:
                 - uuid: 692a53690e984b548d5ab99f965b2b30
-                  expression: 'avg(/UniFi Firewall/unifi.interface.ifInErrors["{#IFDESCR}"],5m) > {$UNIFI_INTERFACE_ERROR_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.interface.ifInErrors["{#IFDESCR}"],5m) > {$UNIFI_INTERFACE_ERROR_THRESHOLD}'
                   name: 'UniFi: Interface {#IFDESCR}: High inbound error rate'
                   event_name: 'UniFi: Interface {#IFDESCR}: High inbound error rate (>{$UNIFI_INTERFACE_ERROR_THRESHOLD} for 5m)'
                   priority: AVERAGE
@@ -669,7 +699,7 @@ zabbix_export:
                   value: '{#IFDESCR}'
               trigger_prototypes:
                 - uuid: 6d1ad7bc30bb4dc882e5057d79c4950b
-                  expression: 'avg(/UniFi Firewall/unifi.interface.ifOutErrors["{#IFDESCR}"],5m) > {$UNIFI_INTERFACE_ERROR_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.interface.ifOutErrors["{#IFDESCR}"],5m) > {$UNIFI_INTERFACE_ERROR_THRESHOLD}'
                   name: 'UniFi: Interface {#IFDESCR}: High outbound error rate'
                   event_name: 'UniFi: Interface {#IFDESCR}: High outbound error rate (>{$UNIFI_INTERFACE_ERROR_THRESHOLD} for 5m)'
                   priority: AVERAGE
@@ -726,9 +756,9 @@ zabbix_export:
                   value: '{#IFDESCR}'
               trigger_prototypes:
                 - uuid: 3b0cb9c04da745d4b024e3f093a5a946
-                  expression: 'last(/UniFi Firewall/unifi.interface.status["{#IFDESCR}"])=2 and last(/UniFi Firewall/unifi.interface.status["{#IFDESCR}"],#1)<>last(/UniFi Firewall/unifi.interface.status["{#IFDESCR}"],#2)'
+                  expression: 'last(/Ubiquiti UniFi Gateway by SNMP/unifi.interface.status["{#IFDESCR}"])=2 and last(/Ubiquiti UniFi Gateway by SNMP/unifi.interface.status["{#IFDESCR}"],#1)<>last(/Ubiquiti UniFi Gateway by SNMP/unifi.interface.status["{#IFDESCR}"],#2)'
                   recovery_mode: RECOVERY_EXPRESSION
-                  recovery_expression: 'last(/UniFi Firewall/unifi.interface.status["{#IFDESCR}"])<>2'
+                  recovery_expression: 'last(/Ubiquiti UniFi Gateway by SNMP/unifi.interface.status["{#IFDESCR}"])<>2'
                   name: 'UniFi: Interface {#IFDESCR}: Link down'
                   priority: WARNING
                   description: 'Interface {#IFDESCR} has changed to a down state. This may indicate a physical disconnect or link loss. Interfaces that were already down when first polled, such as unused ports, do not raise this.'
@@ -747,30 +777,30 @@ zabbix_export:
                 - color: 199C0D
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.interface.ifInOctets["{#IFDESCR}"]'
                 - sortorder: '1'
                   color: 00BFFF
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.interface.ifOutOctets["{#IFDESCR}"]'
                 - sortorder: '2'
                   drawtype: FILLED_REGION
                   color: FF0000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.interface.ifInErrors["{#IFDESCR}"]'
                 - sortorder: '3'
                   drawtype: FILLED_REGION
                   color: CC6600
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.interface.ifOutErrors["{#IFDESCR}"]'
         - uuid: dd44eab3558a403eb3c2641a9005449b
-          name: Memory
+          name: 'Memory discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#HRSTORAGEINDEX},.1.3.6.1.2.1.25.2.3.1.1,{#HRSTORAGEDESCR},.1.3.6.1.2.1.25.2.3.1.3,{#HRSTORAGEUNIT},.1.3.6.1.2.1.25.2.3.1.4]'
           key: unifi.memory.discovery
@@ -829,16 +859,16 @@ zabbix_export:
                 - color: 199C0D
                   calc_fnc: MIN
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.memory.total.bytes[{#HRSTORAGEINDEX}]'
                 - sortorder: '1'
                   color: 0080FF
                   calc_fnc: MIN
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.memory.used.bytes[{#HRSTORAGEINDEX}]'
         - uuid: e3b76b160d2e460ba3c8a6a45e6ab27b
-          name: Processes
+          name: 'Process discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#PROCESSINDEX},1.3.6.1.4.1.2021.2.1.1,{#PROCESSNAME},1.3.6.1.4.1.2021.2.1.2]'
           key: unifi.process.discovery
@@ -865,7 +895,7 @@ zabbix_export:
                   value: Performance
               trigger_prototypes:
                 - uuid: 9136ac07279e4fb8857fd58fc25592d8
-                  expression: 'avg(/UniFi Firewall/unifi.process.count[{#PROCESSINDEX}],#5)=0'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.process.count[{#PROCESSINDEX}],#5)=0'
                   name: 'UniFi: Process {#PROCESSNAME}: Not running'
                   priority: AVERAGE
                   description: 'No instances of {#PROCESSNAME} detected over 5 samples. Process may have crashed or failed to start.'
@@ -875,7 +905,7 @@ zabbix_export:
                       value: Processes
                     - tag: Symptoms
                 - uuid: 9cb53a445c5f472c91b5138f1218816a
-                  expression: 'avg(/UniFi Firewall/unifi.process.count[{#PROCESSINDEX}],#5)< {$UNIFI_PROCESS_MIN:"{#PROCESSNAME}"}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.process.count[{#PROCESSINDEX}],#5)< {$UNIFI_PROCESS_MIN:"{#PROCESSNAME}"}'
                   name: 'UniFi: Process {#PROCESSNAME}: Too few processes running'
                   event_name: 'UniFi: Process {#PROCESSNAME}: Too few processes running (<{$UNIFI_PROCESS_MIN:"{#PROCESSNAME}"} for 5 samples)'
                   priority: AVERAGE
@@ -886,7 +916,7 @@ zabbix_export:
                       value: Processes
                     - tag: Symptoms
                 - uuid: 8f6eb41b9e0b43479c1bb2dcd114eb14
-                  expression: 'avg(/UniFi Firewall/unifi.process.count[{#PROCESSINDEX}],#5)> {$UNIFI_PROCESS_MAX:"{#PROCESSNAME}"}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.process.count[{#PROCESSINDEX}],#5)> {$UNIFI_PROCESS_MAX:"{#PROCESSNAME}"}'
                   name: 'UniFi: Process {#PROCESSNAME}: Too many processes running'
                   event_name: 'UniFi: Process {#PROCESSNAME}: Too many processes running (>{$UNIFI_PROCESS_MAX:"{#PROCESSNAME}"} for 5 samples)'
                   priority: AVERAGE
@@ -897,7 +927,7 @@ zabbix_export:
                       value: Processes
                     - tag: Symptoms
         - uuid: e3713ab35f174dd6813c058b36eb91a5
-          name: 'Route Table'
+          name: 'Route discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#ROUTEDEST},1.3.6.1.2.1.4.21.1.1,{#ROUTEMASK},1.3.6.1.2.1.4.21.1.11,{#IFINDEX},1.3.6.1.2.1.4.21.1.2]'
           key: unifi.route.discovery
@@ -980,9 +1010,9 @@ zabbix_export:
           trigger_prototypes:
             - uuid: 5238a27d2a8146ac8d16fe25e44a7d0b
               expression: |
-                avg(/UniFi Firewall/unifi.route.ifindex[{#ROUTEDEST}/{#ROUTEMASK}],#5)<>last(/UniFi Firewall/unifi.route.ifindex[{#ROUTEDEST}/{#ROUTEMASK}])
+                avg(/Ubiquiti UniFi Gateway by SNMP/unifi.route.ifindex[{#ROUTEDEST}/{#ROUTEMASK}],#5)<>last(/Ubiquiti UniFi Gateway by SNMP/unifi.route.ifindex[{#ROUTEDEST}/{#ROUTEMASK}])
                     or
-                    last(/UniFi Firewall/unifi.route.nexthop[{#ROUTEDEST}/{#ROUTEMASK}])<>last(/UniFi Firewall/unifi.route.nexthop[{#ROUTEDEST}/{#ROUTEMASK}],#2)
+                    last(/Ubiquiti UniFi Gateway by SNMP/unifi.route.nexthop[{#ROUTEDEST}/{#ROUTEMASK}])<>last(/Ubiquiti UniFi Gateway by SNMP/unifi.route.nexthop[{#ROUTEDEST}/{#ROUTEMASK}],#2)
               name: 'UniFi: Route {#ROUTEDEST}/{#ROUTEMASK}: Path has changed'
               priority: INFO
               description: |
@@ -1131,7 +1161,7 @@ zabbix_export:
                 - 0.0.0.0
                 - '0'
         - uuid: ca54b14495fa4718a25c16a1e8ff6e63
-          name: 'Interfaces (VLAN)'
+          name: 'VLAN interface discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.2.2.1.2,{#IFTYPE},1.3.6.1.2.1.2.2.1.3]'
           key: unifi.vlan.discovery
@@ -1223,7 +1253,7 @@ zabbix_export:
                   value: '{#VLANID}'
               trigger_prototypes:
                 - uuid: 2e20cf0f2b25465ebea2488eb737a547
-                  expression: 'avg(/UniFi Firewall/unifi.vlan.errors.in[{#VLANID}],5m) > {$UNIFI_VLAN_ERROR_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vlan.errors.in[{#VLANID}],5m) > {$UNIFI_VLAN_ERROR_THRESHOLD}'
                   name: 'UniFi: VLAN {#VLANID}: High inbound error rate'
                   event_name: 'UniFi: VLAN {#VLANID}: High inbound error rate (>{$UNIFI_VLAN_ERROR_THRESHOLD} for 5m)'
                   priority: AVERAGE
@@ -1260,7 +1290,7 @@ zabbix_export:
                   value: '{#VLANID}'
               trigger_prototypes:
                 - uuid: 3a51ad9b9c484e4daec8d0c8d4b4b457
-                  expression: 'avg(/UniFi Firewall/unifi.vlan.errors.out[{#VLANID}],5m) > {$UNIFI_VLAN_ERROR_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vlan.errors.out[{#VLANID}],5m) > {$UNIFI_VLAN_ERROR_THRESHOLD}'
                   name: 'UniFi: VLAN {#VLANID}: High outbound error rate'
                   event_name: 'UniFi: VLAN {#VLANID}: High outbound error rate (>{$UNIFI_VLAN_ERROR_THRESHOLD} for 5m)'
                   priority: AVERAGE
@@ -1293,7 +1323,7 @@ zabbix_export:
                   value: '{#VLANID}'
               trigger_prototypes:
                 - uuid: c94b2e3d8f5a4b6e9d1c7f0a3e5b8247
-                  expression: 'min(/UniFi Firewall/unifi.vlan.status[{#VLANID}],5m) = 2'
+                  expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vlan.status[{#VLANID}],5m) = 2'
                   name: 'UniFi: VLAN {#VLANID}: Link down'
                   priority: WARNING
                   description: 'VLAN {#VLANID} interface has been in a down state for at least 5 minutes. This may indicate a trunk misconfiguration or upstream link failure.'
@@ -1314,27 +1344,27 @@ zabbix_export:
                 - color: 199C0D
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vlan.bytes.in[{#VLANID}]'
                 - sortorder: '1'
                   color: 0080FF
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vlan.bytes.out[{#VLANID}]'
                 - sortorder: '2'
                   drawtype: FILLED_REGION
                   color: FF0000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vlan.errors.in[{#VLANID}]'
                 - sortorder: '3'
                   drawtype: FILLED_REGION
                   color: CC6600
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vlan.errors.out[{#VLANID}]'
           preprocessing:
             - type: JAVASCRIPT
@@ -1347,7 +1377,7 @@ zabbix_export:
                   });
                   return JSON.stringify(data);
         - uuid: 5c464c44670c472c971b12218461d884
-          name: 'VPN Tunnels (L2TP Based)'
+          name: 'L2TP VPN discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.2.2.1.2,{#IFTYPE},1.3.6.1.2.1.2.2.1.3]'
           key: unifi.vpn.l2tp.discovery
@@ -1407,7 +1437,7 @@ zabbix_export:
                   value: L2TP
               trigger_prototypes:
                 - uuid: a19dc2b3062b4686a5156d625d091fe4
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.l2tp.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.l2tp.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High inbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High inbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -1463,7 +1493,7 @@ zabbix_export:
                   value: L2TP
               trigger_prototypes:
                 - uuid: 26cbf1bff59e41b7960a54a106490239
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.l2tp.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.l2tp.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High outbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High outbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -1492,7 +1522,7 @@ zabbix_export:
                   value: L2TP
               trigger_prototypes:
                 - uuid: ceb08ec6d0934b6ab8e60c809ead90a4
-                  expression: 'min(/UniFi Firewall/unifi.vpn.l2tp.status["{#IFDESCR}"],5m)=2'
+                  expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.l2tp.status["{#IFDESCR}"],5m)=2'
                   name: 'UniFi: VPN {#IFDESCR}: Link down'
                   priority: AVERAGE
                   description: |
@@ -1515,30 +1545,30 @@ zabbix_export:
                 - color: 00FF00
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.l2tp.in.bytes["{#IFDESCR}"]'
                 - sortorder: '1'
                   color: 0080FF
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.l2tp.out.bytes["{#IFDESCR}"]'
                 - sortorder: '2'
                   drawtype: FILLED_REGION
                   color: FF0000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.l2tp.in.errors["{#IFDESCR}"]'
                 - sortorder: '3'
                   drawtype: FILLED_REGION
                   color: CC6600
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.l2tp.out.errors["{#IFDESCR}"]'
         - uuid: 9b535186425341619783add5140f534c
-          name: 'VPN Tunnels (OpenVPN Based)'
+          name: 'OpenVPN discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.2.2.1.2,{#IFTYPE},1.3.6.1.2.1.2.2.1.3]'
           key: unifi.vpn.openvpn.discovery
@@ -1598,7 +1628,7 @@ zabbix_export:
                   value: OpenVPN
               trigger_prototypes:
                 - uuid: 64475fc2f11047199fc11c30bd5d25e6
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.openvpn.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.openvpn.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High inbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High inbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -1654,7 +1684,7 @@ zabbix_export:
                   value: OpenVPN
               trigger_prototypes:
                 - uuid: a855d79ed1db420ebc3630921f0c00ee
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.openvpn.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.openvpn.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High outbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High outbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -1683,7 +1713,7 @@ zabbix_export:
                   value: OpenVPN
               trigger_prototypes:
                 - uuid: ca69baa1f9f34cf6844c1385a615bbb0
-                  expression: 'min(/UniFi Firewall/unifi.vpn.openvpn.status["{#IFDESCR}"],5m)=2'
+                  expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.openvpn.status["{#IFDESCR}"],5m)=2'
                   name: 'UniFi: VPN {#IFDESCR}: Link down'
                   priority: AVERAGE
                   description: |
@@ -1706,30 +1736,30 @@ zabbix_export:
                 - color: 00FF00
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.openvpn.in.bytes["{#IFDESCR}"]'
                 - sortorder: '1'
                   color: 0080FF
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.openvpn.out.bytes["{#IFDESCR}"]'
                 - sortorder: '2'
                   drawtype: FILLED_REGION
                   color: FF0000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.openvpn.in.errors["{#IFDESCR}"]'
                 - sortorder: '3'
                   drawtype: FILLED_REGION
                   color: CC6600
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.openvpn.out.errors["{#IFDESCR}"]'
         - uuid: f446126f34544f7e958d3165da3456eb
-          name: 'VPN Tunnels (Policy Based)'
+          name: 'Policy-based VPN discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.2.2.1.2,{#IFTYPE},1.3.6.1.2.1.2.2.1.3]'
           key: unifi.vpn.policy.discovery
@@ -1789,7 +1819,7 @@ zabbix_export:
                   value: Policy
               trigger_prototypes:
                 - uuid: 805e65d295a94f6e944aaa83a78c0c83
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.policy.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.policy.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High inbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High inbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -1845,7 +1875,7 @@ zabbix_export:
                   value: Policy
               trigger_prototypes:
                 - uuid: 7f04e0f3bd0d47ca8b02b35b39340f54
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.policy.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.policy.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High outbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High outbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -1874,7 +1904,7 @@ zabbix_export:
                   value: Policy
               trigger_prototypes:
                 - uuid: 2eade4d28da64a4d8b59204d86bbecb5
-                  expression: 'min(/UniFi Firewall/unifi.vpn.policy.status["{#IFDESCR}"],5m)=2'
+                  expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.policy.status["{#IFDESCR}"],5m)=2'
                   name: 'UniFi: VPN {#IFDESCR}: Link down'
                   priority: AVERAGE
                   description: |
@@ -1897,30 +1927,30 @@ zabbix_export:
                 - color: 00FF00
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.policy.in.bytes["{#IFDESCR}"]'
                 - sortorder: '1'
                   color: 0080FF
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.policy.out.bytes["{#IFDESCR}"]'
                 - sortorder: '2'
                   drawtype: FILLED_REGION
                   color: FF0000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.policy.in.errors["{#IFDESCR}"]'
                 - sortorder: '3'
                   drawtype: FILLED_REGION
                   color: CC6600
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.policy.out.errors["{#IFDESCR}"]'
         - uuid: bef91177156946d8a1b96c0e32ccaac9
-          name: 'VPN Tunnels (PPTP Based)'
+          name: 'PPTP VPN discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.2.2.1.2,{#IFTYPE},1.3.6.1.2.1.2.2.1.3]'
           key: unifi.vpn.pptp.discovery
@@ -1980,7 +2010,7 @@ zabbix_export:
                   value: PPTP
               trigger_prototypes:
                 - uuid: e0682324906948bd8e79e85f8a7f3b24
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.pptp.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.pptp.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High inbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High inbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -2036,7 +2066,7 @@ zabbix_export:
                   value: PPTP
               trigger_prototypes:
                 - uuid: dd09671e33ea45ff924a392c3b0e06b0
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.pptp.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.pptp.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High outbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High outbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -2065,7 +2095,7 @@ zabbix_export:
                   value: PPTP
               trigger_prototypes:
                 - uuid: 9559f8b9f85442919c46a70b31f1774f
-                  expression: 'min(/UniFi Firewall/unifi.vpn.pptp.status["{#IFDESCR}"],5m)=2'
+                  expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.pptp.status["{#IFDESCR}"],5m)=2'
                   name: 'UniFi: VPN {#IFDESCR}: Link down'
                   priority: AVERAGE
                   description: |
@@ -2088,30 +2118,30 @@ zabbix_export:
                 - color: 00FF00
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.pptp.in.bytes["{#IFDESCR}"]'
                 - sortorder: '1'
                   color: 0080FF
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.pptp.out.bytes["{#IFDESCR}"]'
                 - sortorder: '2'
                   drawtype: FILLED_REGION
                   color: FF0000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.pptp.in.errors["{#IFDESCR}"]'
                 - sortorder: '3'
                   drawtype: FILLED_REGION
                   color: CC6600
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.pptp.out.errors["{#IFDESCR}"]'
         - uuid: 3fc0097626054cdfaeaa3efe490e33b6
-          name: 'VPN Tunnels (Route Based)'
+          name: 'Route-based VPN discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.2.2.1.2,{#IFTYPE},1.3.6.1.2.1.2.2.1.3]'
           key: unifi.vpn.route.discovery
@@ -2174,7 +2204,7 @@ zabbix_export:
                   value: Route
               trigger_prototypes:
                 - uuid: fc0a0dab7bd04e2bb6d304aee1f4e9bd
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.route.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.route.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High inbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High inbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -2232,7 +2262,7 @@ zabbix_export:
                   value: Route
               trigger_prototypes:
                 - uuid: 95502fa4fe694c5f89718566ac409efb
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.route.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.route.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High outbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High outbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -2264,7 +2294,7 @@ zabbix_export:
                   value: Route
               trigger_prototypes:
                 - uuid: 89c5d814eeee4b98913ca1a78fed718d
-                  expression: 'min(/UniFi Firewall/unifi.vpn.route.status["{#IFDESCR}"],5m)=2'
+                  expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.route.status["{#IFDESCR}"],5m)=2'
                   name: 'UniFi: VPN {#IFDESCR}: Link down'
                   priority: AVERAGE
                   description: |
@@ -2287,30 +2317,30 @@ zabbix_export:
                 - color: 00FF00
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.route.in.bytes["{#IFDESCR}"]'
                 - sortorder: '1'
                   color: 0080FF
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.route.out.bytes["{#IFDESCR}"]'
                 - sortorder: '2'
                   drawtype: FILLED_REGION
                   color: FF0000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.route.in.errors["{#IFDESCR}"]'
                 - sortorder: '3'
                   drawtype: FILLED_REGION
                   color: CC6600
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.route.out.errors["{#IFDESCR}"]'
         - uuid: aa59daf2a5c145e8834761376b03b683
-          name: 'VPN Tunnels (Teleport Based)'
+          name: 'Teleport VPN discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.2.2.1.2,{#IFTYPE},1.3.6.1.2.1.2.2.1.3]'
           key: unifi.vpn.teleport.discovery
@@ -2374,7 +2404,7 @@ zabbix_export:
                   value: Teleport
               trigger_prototypes:
                 - uuid: 8ca6a38ba2974915a8db9c1d5c043648
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.teleport.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.teleport.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High inbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High inbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -2432,7 +2462,7 @@ zabbix_export:
                   value: Route
               trigger_prototypes:
                 - uuid: 2f951c0c12b04052bf4ba3aefca8e35c
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.teleport.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.teleport.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High outbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High outbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -2463,7 +2493,7 @@ zabbix_export:
                   value: Teleport
               trigger_prototypes:
                 - uuid: f231f3fc1c8f4706b24e0f634948ec76
-                  expression: 'min(/UniFi Firewall/unifi.vpn.teleport.status["{#IFDESCR}"],5m)=2'
+                  expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.teleport.status["{#IFDESCR}"],5m)=2'
                   name: 'UniFi: VPN {#IFDESCR}: Link down'
                   priority: AVERAGE
                   description: |
@@ -2486,30 +2516,30 @@ zabbix_export:
                 - color: 00FF00
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.teleport.in.bytes["{#IFDESCR}"]'
                 - sortorder: '1'
                   color: 0080FF
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.teleport.out.bytes["{#IFDESCR}"]'
                 - sortorder: '2'
                   drawtype: FILLED_REGION
                   color: FF0000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.teleport.in.errors["{#IFDESCR}"]'
                 - sortorder: '3'
                   drawtype: FILLED_REGION
                   color: CC6600
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.teleport.out.errors["{#IFDESCR}"]'
         - uuid: 0b33468325a1495b847043eba03cbf22
-          name: 'VPN Tunnels (WireGuard Based)'
+          name: 'WireGuard VPN discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.2.2.1.2,{#IFTYPE},1.3.6.1.2.1.2.2.1.3]'
           key: unifi.vpn.wireguard.discovery
@@ -2572,7 +2602,7 @@ zabbix_export:
                   value: WireGuard
               trigger_prototypes:
                 - uuid: b3372752029843549fbf749784e9fae6
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.wireguard.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.wireguard.in.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High inbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High inbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -2632,7 +2662,7 @@ zabbix_export:
                   value: WireGuard
               trigger_prototypes:
                 - uuid: 25f3d92c7645416583deee052d2caf2b
-                  expression: 'avg(/UniFi Firewall/unifi.vpn.wireguard.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
+                  expression: 'avg(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.wireguard.out.errors["{#IFDESCR}"],5m)>{$UNIFI_VPN_ERRORS_THRESHOLD}'
                   name: 'UniFi: VPN {#IFDESCR}: High outbound error rate'
                   event_name: 'UniFi: VPN {#IFDESCR}: High outbound error rate (>{$UNIFI_VPN_ERRORS_THRESHOLD} for 5m)'
                   priority: WARNING
@@ -2663,7 +2693,7 @@ zabbix_export:
                   value: WireGuard
               trigger_prototypes:
                 - uuid: b89fe285f75140ea9fed6de4c09f25bc
-                  expression: 'min(/UniFi Firewall/unifi.vpn.wireguard.status["{#IFDESCR}"],5m)=2'
+                  expression: 'min(/Ubiquiti UniFi Gateway by SNMP/unifi.vpn.wireguard.status["{#IFDESCR}"],5m)=2'
                   name: 'UniFi: VPN {#IFDESCR}: Link down'
                   priority: AVERAGE
                   description: |
@@ -2686,30 +2716,30 @@ zabbix_export:
                 - color: 00FF00
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.wireguard.in.bytes["{#IFDESCR}"]'
                 - sortorder: '1'
                   color: 0080FF
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.wireguard.out.bytes["{#IFDESCR}"]'
                 - sortorder: '2'
                   drawtype: FILLED_REGION
                   color: FF0000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.wireguard.in.errors["{#IFDESCR}"]'
                 - sortorder: '3'
                   drawtype: FILLED_REGION
                   color: CC6600
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.vpn.wireguard.out.errors["{#IFDESCR}"]'
         - uuid: 75f4c971511149b5b55bdc988024e9ea
-          name: 'Interfaces (Extended)'
+          name: 'Extended interface discovery'
           type: SNMP_AGENT
           snmp_oid: 'discovery[{#IFDESCR},1.3.6.1.2.1.31.1.1.1.1,{#IFALIAS},1.3.6.1.2.1.31.1.1.1.18]'
           key: unifi.xint.discovery
@@ -2841,27 +2871,27 @@ zabbix_export:
                 - color: 00FF00
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.xint.hcin.bytes["{#IFDESCR}"]'
                 - sortorder: '1'
                   color: 0080FF
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.xint.hcout.bytes["{#IFDESCR}"]'
                 - sortorder: '2'
                   drawtype: FILLED_REGION
                   color: FF0000
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.xint.extended.errors.in["{#IFDESCR}"]'
                 - sortorder: '3'
                   drawtype: FILLED_REGION
                   color: CC6600
                   calc_fnc: ALL
                   item:
-                    host: 'UniFi Firewall'
+                    host: 'Ubiquiti UniFi Gateway by SNMP'
                     key: 'unifi.xint.extended.errors.out["{#IFDESCR}"]'
       tags:
         - tag: Author
@@ -2886,7 +2916,7 @@ zabbix_export:
           description: 'Threshold for raising memory usage alerts.'
         - macro: '{$UNIFI_NODATA_TIMEOUT}'
           value: 30m
-          description: 'Time without any sysUpTime value before "No SNMP data collection" fires. System uptime is polled every 5m.'
+          description: 'Time without any sysUpTime value before "System uptime not updating" fires while SNMP is still available. System uptime is polled every 5m.'
         - macro: '{$UNIFI_PROCESS_MAX}'
           value: '10'
           description: 'Fallback maximum process count if no specific override is defined.'
@@ -2947,6 +2977,9 @@ zabbix_export:
         - macro: '{$UNIFI_STORAGE_USED_MAX:"/var/log"}'
           value: '85'
           description: 'Maximum allowed storage usage on /var/log mount point before raising a warning.'
+        - macro: '{$UNIFI_SNMP_TIMEOUT}'
+          value: 5m
+          description: 'Time the SNMP interface must be unavailable before "SNMP is not available" fires.'
         - macro: '{$UNIFI_SWAP_USED_MAX}'
           value: '50'
           description: 'Maximum allowed swap usage (%) before raising an alert. The default matches the Linux template (50% free).'
@@ -2961,7 +2994,7 @@ zabbix_export:
           description: 'Trigger threshold for the number of errors (in or out) per second on ANY VPN interface.'
       dashboards:
         - uuid: fe4bb8b03c924252ab4e042110e9fc48
-          name: 'UniFi Firewall'
+          name: 'UniFi Gateway Dashboard'
           pages:
             - name: Overview
               widgets:
@@ -3007,7 +3040,7 @@ zabbix_export:
                     - type: ITEM
                       name: itemid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         key: system.uptime
                     - type: INTEGER
                       name: show.0
@@ -3023,7 +3056,7 @@ zabbix_export:
                     - type: ITEM
                       name: itemid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         key: unifi.cpu.utilisation
                     - type: STRING
                       name: max
@@ -3149,7 +3182,7 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         name: '{#DISKDEVICE}: Disk read/write throughput'
                     - type: STRING
                       name: reference
@@ -3382,7 +3415,7 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         name: 'VLAN {#VLANID}: Network traffic'
                     - type: STRING
                       name: reference
@@ -3438,7 +3471,7 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         name: 'Route VPN {#IFDESCR}: Network traffic'
                     - type: STRING
                       name: reference
@@ -3452,7 +3485,7 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         name: 'Policy VPN {#IFDESCR}: Network traffic'
                     - type: STRING
                       name: reference
@@ -3469,7 +3502,7 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         name: 'Teleport VPN {#IFDESCR}: Network traffic'
                     - type: STRING
                       name: reference
@@ -3486,7 +3519,7 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         name: 'L2TP VPN {#IFDESCR}: Network traffic'
                     - type: STRING
                       name: reference
@@ -3504,7 +3537,7 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         name: 'WireGuard VPN {#IFDESCR}: Network traffic'
                     - type: STRING
                       name: reference
@@ -3522,7 +3555,7 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         name: 'PPTP VPN {#IFDESCR}: Network traffic'
                     - type: STRING
                       name: reference
@@ -3540,7 +3573,7 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid.0
                       value:
-                        host: 'UniFi Firewall'
+                        host: 'Ubiquiti UniFi Gateway by SNMP'
                         name: 'OpenVPN {#IFDESCR}: Network traffic'
                     - type: STRING
                       name: reference
@@ -3574,9 +3607,18 @@ zabbix_export:
               newvalue: Direct
             - value: '4'
               newvalue: Indirect
+        - uuid: fbf27f85352d4b55a5e4c12175874cfe
+          name: zabbix.host.available
+          mappings:
+            - value: '0'
+              newvalue: 'not available'
+            - value: '1'
+              newvalue: available
+            - value: '2'
+              newvalue: unknown
   triggers:
     - uuid: 479c56b02aeb47bc81ace1922d8f8725
-      expression: '(1 - max(/UniFi Firewall/unifi.memory.available,5m) / last(/UniFi Firewall/unifi.memory.total)) * 100 > {$UNIFI_MEMORY_USED_MAX}'
+      expression: '(1 - max(/Ubiquiti UniFi Gateway by SNMP/unifi.memory.available,5m) / last(/Ubiquiti UniFi Gateway by SNMP/unifi.memory.total)) * 100 > {$UNIFI_MEMORY_USED_MAX}'
       name: 'UniFi: High memory utilization'
       event_name: 'UniFi: High memory utilization (>{$UNIFI_MEMORY_USED_MAX}% for 5m)'
       priority: AVERAGE
@@ -3590,7 +3632,7 @@ zabbix_export:
         - tag: Severity
           value: Threshold
     - uuid: 4f43238e00e74d03bf32b2de382f7bdd
-      expression: 'last(/UniFi Firewall/system.uptime) > 1800 and last(/UniFi Firewall/unifi.swap.total) > 0 and (1 - avg(/UniFi Firewall/unifi.swap.available,#5) / last(/UniFi Firewall/unifi.swap.total)) * 100 > {$UNIFI_SWAP_USED_MAX}'
+      expression: 'last(/Ubiquiti UniFi Gateway by SNMP/system.uptime) > 1800 and last(/Ubiquiti UniFi Gateway by SNMP/unifi.swap.total) > 0 and (1 - avg(/Ubiquiti UniFi Gateway by SNMP/unifi.swap.available,#5) / last(/Ubiquiti UniFi Gateway by SNMP/unifi.swap.total)) * 100 > {$UNIFI_SWAP_USED_MAX}'
       name: 'UniFi: High swap space usage'
       event_name: 'UniFi: High swap space usage (>{$UNIFI_SWAP_USED_MAX}% for 5 samples)'
       priority: AVERAGE
