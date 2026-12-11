@@ -16,7 +16,7 @@ zabbix_export:
 
         Requires OpenZFS 2.3 or newer (JSON output of zpool/zfs) and the companion file from 8.0/template_os_zfs_files/ in this repository. No sudo is needed.
 
-        Setup: run "deploy.sh [--cleanup] <host>" from that folder (ssh as root), which does the steps below, checks the keys and rolls back on failure. Manually:
+        Setup: run "tools/deploy_agent_files.sh [--cleanup] 8.0/template_os_zfs_files <host>" (ssh as root), which does the steps below, checks the keys and rolls back on failure; --cleanup also removes leftovers of the former community template (see cleanup.sh). Manually:
         1. Remove an older ZFS UserParameter file (e.g. zfs.conf or userparams_zol_*.conf): duplicate keys stop the agent from starting.
         2. Copy userparameter_zfs.conf to /etc/zabbix/zabbix_agentd.d/ (agent) or /etc/zabbix/zabbix_agent2.d/ (agent 2) and restart the agent.
         3. Test: zabbix_agentd -t zfs.pool.status.get (or zabbix_agent2 -t ...).
