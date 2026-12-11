@@ -1805,7 +1805,7 @@ zabbix_export:
             label: 'The upper threshold for difference of system time'
             description: 'Upper threshold for difference of system time.'
         - macro: '{$SYSTEM.FUZZYTIME.MIN}'
-          value: 10s
+          value: 3s
           description: 'The lower threshold for difference of system time. Used in recovery expression to avoid trigger flapping.'
           config:
             type: TEXT
