@@ -1495,19 +1495,29 @@ zabbix_export:
           key: 'vfs.fs.get[short]'
           delay: 1h
           filter:
-            evaltype: AND
+            evaltype: FORMULA
+            formula: 'A and B and ((C and D) or E)'
             conditions:
               - macro: '{#FSNAME}'
                 value: '{$VFS.FS.FSNAME.MATCHES}'
+                formulaid: A
               - macro: '{#FSNAME}'
                 value: '{$VFS.FS.FSNAME.NOT_MATCHES}'
                 operator: NOT_MATCHES_REGEX
+                formulaid: B
               - macro: '{#FSTYPE}'
                 value: '{$VFS.FS.FSTYPE.MATCHES}'
+                formulaid: C
               - macro: '{#FSTYPE}'
                 value: '{$VFS.FS.FSTYPE.NOT_MATCHES}'
                 operator: NOT_MATCHES_REGEX
-          description: 'The discovery of mounted filesystems with different types.'
+                formulaid: D
+              - macro: '{#FSNAME}'
+                value: ^/$
+                formulaid: E
+          description: |
+            The discovery of mounted filesystems with different types.
+            ZFS datasets are skipped ({$VFS.FS.FSTYPE.NOT_MATCHES}): "ZFS by Zabbix agent" monitors them, including Proxmox CT disks. The root filesystem / is always discovered, also on ZFS.
           item_prototypes:
             - uuid: 050beb76fddf4353810b2aa5859c57fb
               name: 'FS [{#FSNAME}]: Inodes: Free, in %'
@@ -2023,7 +2033,7 @@ zabbix_export:
             label: 'Filter filesystem by name (include)'
             description: 'Regex string to include discovered filesystem by name.'
         - macro: '{$VFS.FS.FSNAME.NOT_MATCHES}'
-          value: '^(/dev|/sys|/run|/proc|.+/shm$|.*/subvol-[0-9]+-disk-[0-9]+$)'
+          value: ^(/dev|/sys|/run|/proc|.+/shm$)
           description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
           config:
             type: TEXT
@@ -2041,8 +2051,8 @@ zabbix_export:
             label: 'Filter filesystem by type (include)'
             description: 'Regex string to include discovered filesystem by type.'
         - macro: '{$VFS.FS.FSTYPE.NOT_MATCHES}'
-          value: ^\s$
-          description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
+          value: ^zfs$
+          description: 'Used for filesystem discovery. ZFS is monitored by "ZFS by Zabbix agent"; / is always discovered. Can be overridden on the host or linked template level.'
           config:
             type: TEXT
             priority: '21'
