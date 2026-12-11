@@ -8,7 +8,7 @@ zabbix_export:
       template: 'Domain Join by Zabbix agent'
       name: 'Domain Join by Zabbix agent'
       description: |
-        Monitors the Active Directory domain join of a Linux host joined with SSSD (realmd/adcli) and/or Samba winbind. Requires Zabbix agent 7.0 or newer (per-item timeout) and the companion files from the domain_join/ directory of this repository.
+        Monitors the Active Directory domain join of a Linux host joined with SSSD (realmd/adcli) and/or Samba winbind. Requires Zabbix agent 7.0 or newer (per-item timeout) and the companion files from 7.0/template_os_domain_join_files/ in this repository.
         
         Checks:
         - SSSD: service state, online status and active servers per SSSD domain (sssctl), machine account join test per AD domain (adcli testjoin, fallback: kinit -k with the host keytab).
