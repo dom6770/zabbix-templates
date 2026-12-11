@@ -277,13 +277,29 @@ zabbix_export:
                 - tag: component
                   value: cert
               trigger_prototypes:
+                - uuid: 39a70a015bc643f0bae30bf25ca3766b
+                  expression: '(last(/Website certificate by Zabbix agent 2/cert.not_after[{#CERT.WEBSITE.ITEMNAME}]) - now()) / 86400 < {$CERT.EXPIRY.CRIT}'
+                  name: 'Cert [{#CERT.WEBSITE.ITEMNAME}]: SSL certificate expires soon'
+                  event_name: 'Cert [{#CERT.WEBSITE.ITEMNAME}]: SSL certificate expires soon (less than {$CERT.EXPIRY.CRIT} days)'
+                  opdata: 'Valid to: {ITEM.LASTVALUE1}'
+                  priority: HIGH
+                  description: 'The SSL certificate should be updated or it will become untrusted.'
+                  dependencies:
+                    - name: 'Cert [{#CERT.WEBSITE.ITEMNAME}]: SSL certificate is invalid'
+                      expression: 'find(/Website certificate by Zabbix agent 2/cert.validation[{#CERT.WEBSITE.ITEMNAME}],,"like","invalid")=1'
+                  tags:
+                    - tag: scope
+                      value: notice
                 - uuid: 0a3c0fb048a1453c94e11fd1dcc60ae1
                   expression: '(last(/Website certificate by Zabbix agent 2/cert.not_after[{#CERT.WEBSITE.ITEMNAME}]) - now()) / 86400 < {$CERT.EXPIRY.WARN}'
                   name: 'Cert [{#CERT.WEBSITE.ITEMNAME}]: SSL certificate expires soon'
                   event_name: 'Cert [{#CERT.WEBSITE.ITEMNAME}]: SSL certificate expires soon (less than {$CERT.EXPIRY.WARN} days)'
+                  opdata: 'Valid to: {ITEM.LASTVALUE1}'
                   priority: WARNING
                   description: 'The SSL certificate should be updated or it will become untrusted.'
                   dependencies:
+                    - name: 'Cert [{#CERT.WEBSITE.ITEMNAME}]: SSL certificate expires soon'
+                      expression: '(last(/Website certificate by Zabbix agent 2/cert.not_after[{#CERT.WEBSITE.ITEMNAME}]) - now()) / 86400 < {$CERT.EXPIRY.CRIT}'
                     - name: 'Cert [{#CERT.WEBSITE.ITEMNAME}]: SSL certificate is invalid'
                       expression: 'find(/Website certificate by Zabbix agent 2/cert.validation[{#CERT.WEBSITE.ITEMNAME}],,"like","invalid")=1'
                   tags:
@@ -411,6 +427,7 @@ zabbix_export:
                 - uuid: 1705a328f3644e46899bdeb5fbbd511c
                   expression: 'find(/Website certificate by Zabbix agent 2/cert.validation[{#CERT.WEBSITE.ITEMNAME}],,"like","invalid")=1'
                   name: 'Cert [{#CERT.WEBSITE.ITEMNAME}]: SSL certificate is invalid'
+                  opdata: 'Validation result: {ITEM.LASTVALUE1}'
                   priority: HIGH
                   description: 'The SSL certificate has expired or it is issued for another domain.'
                   tags:
@@ -468,14 +485,24 @@ zabbix_export:
         - tag: target
           value: certificate
       macros:
-        - macro: '{$CERT.EXPIRY.WARN}'
+        - macro: '{$CERT.EXPIRY.CRIT}'
           value: '7'
-          description: 'Number of days until the certificate expires.'
+          description: 'Number of days until the certificate expires, for the high-severity trigger.'
           config:
             type: TEXT
             priority: '1'
             section_name: Thresholds
-            label: 'Certificate expires'
+            label: 'Certificate expires (critical)'
+            description: 'Number of days until the certificate expires, for the high-severity trigger.'
+            regex: '^-?([0-9]+|(([0-9]+)\.([0-9]+)))$'
+        - macro: '{$CERT.EXPIRY.WARN}'
+          value: '14'
+          description: 'Number of days until the certificate expires.'
+          config:
+            type: TEXT
+            priority: '2'
+            section_name: Thresholds
+            label: 'Certificate expires (warning)'
             description: 'Number of days until the certificate expires.'
             regex: '^-?([0-9]+|(([0-9]+)\.([0-9]+)))$'
         - macro: '{$CERT.PARAMS.CHECK}'
@@ -486,7 +513,7 @@ zabbix_export:
             Any other value - erroneous records are ignored.
           config:
             type: TEXT
-            priority: '5'
+            priority: '6'
             label: Parameters
             description: |
               The type of verification of input parameters.
@@ -496,7 +523,7 @@ zabbix_export:
           description: 'The website''s DNS name used for the connection.'
           config:
             type: TEXT
-            priority: '2'
+            priority: '3'
             label: DNS
             description: 'The website''s DNS name used for the connection.'
             required: 'YES'
@@ -504,7 +531,7 @@ zabbix_export:
           description: 'The website''s IP address used for the connection.'
           config:
             type: TEXT
-            priority: '4'
+            priority: '5'
             label: IP
             description: 'The website''s IP address used for the connection.'
         - macro: '{$CERT.WEBSITE.PORT}'
@@ -512,7 +539,7 @@ zabbix_export:
           description: 'The TLS/SSL port number of the website.'
           config:
             type: TEXT
-            priority: '3'
+            priority: '4'
             label: Port
             description: 'The TLS/SSL port number of the website. In the range from 1 to 65535 inclusive.'
             regex: '^-?([0-9]+|(([0-9]+)\.([0-9]+)))$'
