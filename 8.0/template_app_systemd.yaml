@@ -276,7 +276,7 @@ zabbix_export:
                   parameters:
                     - 30m
               master_item:
-                key: 'systemd.unit.get["{#UNIT.NAME}"]'
+                key: 'systemd.unit.get["{#UNIT.NAME}",Unit]'
               tags:
                 - tag: component
                   value: timer
@@ -305,7 +305,7 @@ zabbix_export:
                   parameters:
                     - 30m
               master_item:
-                key: 'systemd.unit.get["{#UNIT.NAME}"]'
+                key: 'systemd.unit.get["{#UNIT.NAME}",Unit]'
               tags:
                 - tag: component
                   value: timer
@@ -332,15 +332,15 @@ zabbix_export:
                       var start = Number(data.ExecMainStartTimestamp);
                       var exit = Number(data.ExecMainExitTimestamp);
                       if (start === 0 || exit < start) {
-                        throw 'Service has no finished run.';
+                        return '';
                       }
                       return exit + ' ' + data.Result;
-                  error_handler: DISCARD_VALUE
                 - type: DISCARD_UNCHANGED
                 - type: REGEX
                   parameters:
                     - '^\d+ (\S+)$'
                     - \1
+                  error_handler: DISCARD_VALUE
               master_item:
                 key: 'systemd.unit.get["{#UNIT.SERVICE}",Service]'
               tags:
@@ -373,7 +373,7 @@ zabbix_export:
                   parameters:
                     - 30m
               master_item:
-                key: 'systemd.unit.get["{#UNIT.NAME}"]'
+                key: 'systemd.unit.get["{#UNIT.NAME}",Unit]'
               tags:
                 - tag: component
                   value: timer
@@ -392,13 +392,13 @@ zabbix_export:
                   parameters:
                     - 30m
               master_item:
-                key: 'systemd.unit.get["{#UNIT.NAME}"]'
+                key: 'systemd.unit.get["{#UNIT.NAME}",Unit]'
               tags:
                 - tag: component
                   value: timer
             - uuid: 9b3f5d27a1e84c6d8f02b6e4c7a19d53
               name: '{#UNIT.NAME}: Get unit info'
-              key: 'systemd.unit.get["{#UNIT.NAME}"]'
+              key: 'systemd.unit.get["{#UNIT.NAME}",Unit]'
               history: '0'
               value_type: TEXT
               description: |
