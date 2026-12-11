@@ -881,7 +881,7 @@ zabbix_export:
           value: ssd
       macros:
         - macro: '{$SMART.DISK.DISCOVERY.TYPE}'
-          value: name
+          value: id
           description: 'This macro is responsible for changing how SMART disks get discovered. Only "name" or "id" values allowed.'
           config:
             type: LIST
