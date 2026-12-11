@@ -13,6 +13,7 @@ zabbix_export:
         Changes compared to the official template:
         - Memory and swap read from /proc/meminfo, uptime and boot time from /proc/uptime. lxcfs virtualizes these files, while the agent's native keys use sysinfo() and return the host's values.
         - Load average needs lxcfs with loadavg virtualization (-l) on the Proxmox VE host, otherwise it shows the host's load.
+        - CPU utilization calculated from the container's cgroup (/sys/fs/cgroup/cpu.stat). CPU time per mode, interrupts and context switches removed: /proc/stat shows the host's values.
         - Block device discovery disabled: /sys/block shows the host's disks.
         - Operating system read from /etc/os-release (system.sw.os[name]); /proc/version shows the host's kernel.
         - 'System description' (uname) removed: it only shows the host name and the host's kernel.
@@ -37,6 +38,7 @@ zabbix_export:
         Changes compared to the official template:
         - Memory and swap read from /proc/meminfo, uptime and boot time from /proc/uptime. lxcfs virtualizes these files, while the agent's native keys use sysinfo() and return the host's values.
         - Load average needs lxcfs with loadavg virtualization (-l) on the Proxmox VE host, otherwise it shows the host's load.
+        - CPU utilization calculated from the container's cgroup (/sys/fs/cgroup/cpu.stat). CPU time per mode, interrupts and context switches removed: /proc/stat shows the host's values.
         - Block device discovery disabled: /sys/block shows the host's disks.
         - Operating system read from /etc/os-release (system.sw.os[name]); /proc/version shows the host's kernel.
         - 'System description' (uname) removed: it only shows the host name and the host's kernel.
@@ -100,6 +102,26 @@ zabbix_export:
           tags:
             - tag: component
               value: application
+        - uuid: 5ee13734f89e47e2b1abae74752e78d6
+          name: 'CPU usage in cores'
+          type: DEPENDENT
+          key: cgroup.cpu.usage
+          value_type: FLOAT
+          description: 'CPU time used by the container per second, in cores (1 = one core fully busy). Read from usage_usec in /sys/fs/cgroup/cpu.stat.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'usage_usec (\d+)'
+                - \1
+            - type: CHANGE_PER_SECOND
+            - type: MULTIPLIER
+              parameters:
+                - '0.000001'
+          master_item:
+            key: 'vfs.file.contents[/sys/fs/cgroup/cpu.stat]'
+          tags:
+            - tag: component
+              value: cpu
         - uuid: 27e58ae99ab9402c8cb9201b4444bc13
           name: 'Maximum number of open file descriptors'
           key: kernel.maxfiles
@@ -201,16 +223,6 @@ zabbix_export:
           tags:
             - tag: component
               value: system
-        - uuid: 51f6f27a64e846adbb1305cf9ea577d7
-          name: 'Interrupts per second'
-          key: system.cpu.intr
-          value_type: FLOAT
-          description: 'Number of interrupts processed.'
-          preprocessing:
-            - type: CHANGE_PER_SECOND
-          tags:
-            - tag: component
-              value: cpu
         - uuid: 980a5153771b47f7b97ffb9671b2f64f
           name: 'Load average (1m avg)'
           key: 'system.cpu.load[all,avg1]'
@@ -245,29 +257,14 @@ zabbix_export:
           tags:
             - tag: component
               value: cpu
-        - uuid: a1ba71ca19a9412eaa3e56b1da5f0cd7
-          name: 'Context switches per second'
-          key: system.cpu.switches
-          value_type: FLOAT
-          description: 'The combined rate at which all processors on the computer are switched from one thread to another.'
-          preprocessing:
-            - type: CHANGE_PER_SECOND
-          tags:
-            - tag: component
-              value: cpu
         - uuid: 47ac67684cc24154bfa00ad7677ce74f
           name: 'CPU utilization'
-          type: DEPENDENT
+          type: CALCULATED
           key: system.cpu.util
           value_type: FLOAT
           units: '%'
-          description: 'CPU utilization expressed in %.'
-          preprocessing:
-            - type: JAVASCRIPT
-              parameters:
-                - 'return (100 - value)'
-          master_item:
-            key: 'system.cpu.util[,idle]'
+          params: '100 * last(//cgroup.cpu.usage) / last(//system.cpu.num)'
+          description: 'CPU utilization of the container expressed in % of its CPUs. Calculated from the cgroup CPU usage, as /proc/stat shows the host''s values for the container''s cores.'
           tags:
             - tag: component
               value: cpu
@@ -288,96 +285,6 @@ zabbix_export:
               tags:
                 - tag: scope
                   value: performance
-        - uuid: a240d26062a44c02bf113f30aa8dea68
-          name: 'CPU guest time'
-          key: 'system.cpu.util[,guest]'
-          value_type: FLOAT
-          units: '%'
-          description: 'Time spent on running a virtual CPU for a guest operating system.'
-          tags:
-            - tag: component
-              value: cpu
-        - uuid: c899eded295143d0bc199f1e2b9a00d1
-          name: 'CPU guest nice time'
-          key: 'system.cpu.util[,guest_nice]'
-          value_type: FLOAT
-          units: '%'
-          description: 'Time spent on running a niced guest (a virtual CPU for guest operating systems under the control of the Linux kernel).'
-          tags:
-            - tag: component
-              value: cpu
-        - uuid: 0000cfc036004c438629f217e04bed63
-          name: 'CPU idle time'
-          key: 'system.cpu.util[,idle]'
-          value_type: FLOAT
-          units: '%'
-          description: 'Time the CPU has spent doing nothing.'
-          tags:
-            - tag: component
-              value: cpu
-        - uuid: 2dcf0407c9294ca7b523780a5e247b77
-          name: 'CPU interrupt time'
-          key: 'system.cpu.util[,interrupt]'
-          value_type: FLOAT
-          units: '%'
-          description: 'Time the CPU has spent servicing hardware interrupts.'
-          tags:
-            - tag: component
-              value: cpu
-        - uuid: 5fb605cdd92742fb8fe9c757edaa8271
-          name: 'CPU iowait time'
-          key: 'system.cpu.util[,iowait]'
-          value_type: FLOAT
-          units: '%'
-          description: 'Time the CPU has been waiting for I/O to complete.'
-          tags:
-            - tag: component
-              value: cpu
-        - uuid: fd8d3145a92e4610ad6a98146b8d01e2
-          name: 'CPU nice time'
-          key: 'system.cpu.util[,nice]'
-          value_type: FLOAT
-          units: '%'
-          description: 'Time the CPU has spent running users'' processes that have been niced.'
-          tags:
-            - tag: component
-              value: cpu
-        - uuid: 0cc9da13393645e7a62832c15832c54f
-          name: 'CPU softirq time'
-          key: 'system.cpu.util[,softirq]'
-          value_type: FLOAT
-          units: '%'
-          description: 'Time the CPU has been servicing software interrupts.'
-          tags:
-            - tag: component
-              value: cpu
-        - uuid: ae581402515e43f4a8cc96d89f6359ed
-          name: 'CPU steal time'
-          key: 'system.cpu.util[,steal]'
-          value_type: FLOAT
-          units: '%'
-          description: 'The amount of "stolen" CPU from this virtual machine by the hypervisor for other tasks, such as running another virtual machine.'
-          tags:
-            - tag: component
-              value: cpu
-        - uuid: 8c485b6e944d4bf5bfd94d85d4d56cf4
-          name: 'CPU system time'
-          key: 'system.cpu.util[,system]'
-          value_type: FLOAT
-          units: '%'
-          description: 'Time the CPU has spent running the kernel and its processes.'
-          tags:
-            - tag: component
-              value: cpu
-        - uuid: e29c913f064a48b29e3f5e9f75859a14
-          name: 'CPU user time'
-          key: 'system.cpu.util[,user]'
-          value_type: FLOAT
-          units: '%'
-          description: 'Time the CPU has spent running users'' processes that are not niced.'
-          tags:
-            - tag: component
-              value: cpu
         - uuid: a9165282b1874a83aec21820a8272480
           name: 'System name'
           key: system.hostname
@@ -643,6 +550,15 @@ zabbix_export:
           history: '0'
           value_type: TEXT
           description: 'Raw /proc/uptime of the container (virtualized by lxcfs). Later to be extracted by preprocessing in dependent items.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 4a01eb6e0da542e38c791e5782d01103
+          name: 'Get CPU statistics'
+          key: 'vfs.file.contents[/sys/fs/cgroup/cpu.stat]'
+          history: '0'
+          value_type: TEXT
+          description: 'Raw cgroup v2 CPU statistics of the container. Later to be extracted by preprocessing in dependent items.'
           tags:
             - tag: component
               value: raw
@@ -2240,26 +2156,6 @@ zabbix_export:
                     - type: INTEGER
                       name: ds.0.width
                       value: '2'
-                    - type: STRING
-                      name: ds.1.color.0
-                      value: EF5350
-                    - type: INTEGER
-                      name: ds.1.dataset_type
-                      value: '0'
-                    - type: ITEM
-                      name: ds.1.itemids.0
-                      value:
-                        host: 'Linux CT by Zabbix agent'
-                        key: 'system.cpu.util[,user]'
-                    - type: INTEGER
-                      name: ds.1.pointsize
-                      value: '5'
-                    - type: INTEGER
-                      name: ds.1.transparency
-                      value: '0'
-                    - type: INTEGER
-                      name: ds.1.type
-                      value: '1'
                     - type: INTEGER
                       name: legend_columns
                       value: '2'
@@ -2463,7 +2359,7 @@ zabbix_export:
                       name: itemid.0
                       value:
                         host: 'Linux CT by Zabbix agent'
-                        key: system.cpu.switches
+                        key: cgroup.cpu.usage
                     - type: INTEGER
                       name: show.0
                       value: '2'
@@ -2969,69 +2865,6 @@ zabbix_export:
         - tag: scope
           value: performance
   graphs:
-    - uuid: c8d5732867004a348aaaecab21bc599a
-      name: 'LXC: CPU jumps'
-      graph_items:
-        - color: 199C0D
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: system.cpu.switches
-        - sortorder: '1'
-          drawtype: GRADIENT_LINE
-          color: F63100
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: system.cpu.intr
-    - uuid: eba6ac147d09485fbfb1cbb5a162fce0
-      name: 'LXC: CPU usage'
-      type: STACKED
-      ymin_type_1: FIXED
-      ymax_type_1: FIXED
-      graph_items:
-        - color: 199C0D
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: 'system.cpu.util[,system]'
-        - sortorder: '1'
-          color: F63100
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: 'system.cpu.util[,user]'
-        - sortorder: '2'
-          color: 00611C
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: 'system.cpu.util[,nice]'
-        - sortorder: '3'
-          color: F7941D
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: 'system.cpu.util[,iowait]'
-        - sortorder: '4'
-          color: FC6EA3
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: 'system.cpu.util[,steal]'
-        - sortorder: '5'
-          color: 6C59DC
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: 'system.cpu.util[,interrupt]'
-        - sortorder: '6'
-          color: C7A72D
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: 'system.cpu.util[,softirq]'
-        - sortorder: '7'
-          color: BA2A5D
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: 'system.cpu.util[,guest]'
-        - sortorder: '8'
-          color: F230E0
-          item:
-            host: 'Linux CT by Zabbix agent'
-            key: 'system.cpu.util[,guest_nice]'
     - uuid: ea7324bedb85479797bc5b7412d8df51
       name: 'LXC: CPU utilization'
       ymin_type_1: FIXED
