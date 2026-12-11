@@ -11,7 +11,8 @@ zabbix_export:
         Monitors OpenZFS on Linux: ARC, ZIL, pools (space, health, I/O, scrub and resilver), vdevs (state and error counters) and datasets (space, snapshots, compression).
         SLOG and L2ARC items are created only while such a device exists.
 
-        Space triggers exist for pools only: mounted datasets are already covered by the filesystem discovery of "Linux by Zabbix agent" (fstype zfs).
+        Space triggers: pools, plus datasets with a quota or refquota (e.g. Proxmox CT disks), relative to that limit. Datasets without a limit share the pool's free space, so the pool triggers cover them.
+        On Proxmox hosts this template is the only space alerting for ZFS; "Proxmox VE by Zabbix agent" watches non-ZFS filesystems and / (see docs/proxmox-storage-monitoring.md).
 
         Requires OpenZFS 2.3 or newer (JSON output of zpool/zfs) and the companion file from 8.0/template_os_zfs_files/ in this repository. No sudo is needed.
 
@@ -499,7 +500,9 @@ zabbix_export:
               - macro: '{#DATASET}'
                 value: '{$ZFS.DATASET.NAME.NOT_MATCHES}'
                 operator: NOT_MATCHES_REGEX
-          description: 'Discovers ZFS filesystems and volumes (including pool root datasets). Space alerts for mounted datasets come from the filesystem discovery of the Linux template.'
+          description: |
+            Discovers ZFS filesystems and volumes (including pool root datasets).
+            Datasets with a quota or refquota (e.g. Proxmox CT disks with a size) get space usage items and triggers relative to that limit. Datasets without a limit share the pool's free space and are covered by the pool space triggers.
           item_prototypes:
             - uuid: e9df401ae71e45c8a3fdbbd146cdd57b
               name: 'Dataset [{#DATASET}]: Space: Available'
@@ -530,6 +533,99 @@ zabbix_export:
                 - type: JSONPATH
                   parameters:
                     - '$.datasets["{#DATASET}"].properties.compressratio.value'
+              master_item:
+                key: zfs.dataset.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: dataset
+                  value: '{#DATASET}'
+                - tag: pool
+                  value: '{#POOLNAME}'
+            - uuid: 8df29cd7bf2a48afb2da013d6e152065
+              name: 'Dataset [{#DATASET}]: Space: Used, in %'
+              type: DEPENDENT
+              key: 'zfs.dataset.pused["{#DATASET}"]'
+              value_type: FLOAT
+              units: '%'
+              description: 'Usage relative to the dataset''s limit: referenced / refquota, or used / quota if only a quota is set. Only discovered for datasets with a limit.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.datasets["{#DATASET}"].properties'
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      // '' (no limit) is discarded by the next step (an error handler on a JavaScript step is ignored)
+                      var p = JSON.parse(value), refquota = Number(p.refquota.value), quota = Number(p.quota.value);
+                      if (refquota > 0) {
+                          return String(100 * p.referenced.value / refquota);
+                      }
+                      return quota > 0 ? String(100 * p.used.value / quota) : '';
+                - type: MATCHES_REGEX
+                  parameters:
+                    - '^[0-9.]+$'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: zfs.dataset.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: dataset
+                  value: '{#DATASET}'
+                - tag: pool
+                  value: '{#POOLNAME}'
+              trigger_prototypes:
+                - uuid: cb80fad2a4bd4fa4b78656e54ff6a4c1
+                  expression: 'min(/ZFS by Zabbix agent/zfs.dataset.pused["{#DATASET}"],5m)>{$ZFS.DATASET.PUSED.MAX.CRIT:"{#DATASET}"}'
+                  name: 'ZFS: Dataset [{#DATASET}]: Space is critically low'
+                  event_name: 'ZFS: Dataset [{#DATASET}]: Space is critically low (used > {$ZFS.DATASET.PUSED.MAX.CRIT:"{#DATASET}"}%, total {{?last(//zfs.dataset.total["{#DATASET}"])/1024/1024/1024}.fmtnum(1)}GB)'
+                  opdata: 'Space used: {{ITEM.LASTVALUE1}.fmtnum(1)}%'
+                  priority: AVERAGE
+                  description: 'The dataset''s usage exceeds {$ZFS.DATASET.PUSED.MAX.CRIT:"{#DATASET}"}% of its quota. Free space or raise the quota (for a Proxmox CT: resize the disk).'
+                  tags:
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: capacity
+                - uuid: 16b2608f188d4fbfa9c96c1a07af51f8
+                  expression: 'min(/ZFS by Zabbix agent/zfs.dataset.pused["{#DATASET}"],5m)>{$ZFS.DATASET.PUSED.MAX.WARN:"{#DATASET}"}'
+                  name: 'ZFS: Dataset [{#DATASET}]: Space is low'
+                  event_name: 'ZFS: Dataset [{#DATASET}]: Space is low (used > {$ZFS.DATASET.PUSED.MAX.WARN:"{#DATASET}"}%, total {{?last(//zfs.dataset.total["{#DATASET}"])/1024/1024/1024}.fmtnum(1)}GB)'
+                  opdata: 'Space used: {{ITEM.LASTVALUE1}.fmtnum(1)}%'
+                  priority: WARNING
+                  description: 'The dataset''s usage exceeds {$ZFS.DATASET.PUSED.MAX.WARN:"{#DATASET}"}% of its quota.'
+                  dependencies:
+                    - name: 'ZFS: Dataset [{#DATASET}]: Space is critically low'
+                      expression: 'min(/ZFS by Zabbix agent/zfs.dataset.pused["{#DATASET}"],5m)>{$ZFS.DATASET.PUSED.MAX.CRIT:"{#DATASET}"}'
+                  tags:
+                    - tag: scope
+                      value: availability
+                    - tag: scope
+                      value: capacity
+            - uuid: 74193b7075544f419bd5060432e64330
+              name: 'Dataset [{#DATASET}]: Space: Total'
+              type: DEPENDENT
+              key: 'zfs.dataset.total["{#DATASET}"]'
+              units: B
+              description: 'The dataset''s limit: refquota, or quota if only a quota is set. Only discovered for datasets with a limit.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.datasets["{#DATASET}"].properties'
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      // '' (no limit) is discarded by the next step (an error handler on a JavaScript step is ignored)
+                      var p = JSON.parse(value), refquota = Number(p.refquota.value), quota = Number(p.quota.value);
+                      return refquota > 0 ? String(refquota) : quota > 0 ? String(quota) : '';
+                - type: MATCHES_REGEX
+                  parameters:
+                    - '^[0-9]+$'
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1h
               master_item:
                 key: zfs.dataset.get
               tags:
@@ -606,11 +702,35 @@ zabbix_export:
                 - |
                   var datasets = JSON.parse(value).datasets || {};
                   return JSON.stringify(Object.keys(datasets).map(function (name) {
-                      return {'{#DATASET}': name, '{#DATASET.TYPE}': datasets[name].type, '{#POOLNAME}': datasets[name].pool};
+                      var p = datasets[name].properties;
+                      // volumes report "-" for quotas
+                      var limited = Number(p.refquota.value) > 0 || Number(p.quota.value) > 0;
+                      return {'{#DATASET}': name, '{#DATASET.TYPE}': datasets[name].type, '{#POOLNAME}': datasets[name].pool, '{#DATASET.LIMITED}': limited ? '1' : '0'};
                   }));
             - type: DISCARD_UNCHANGED_HEARTBEAT
               parameters:
                 - 1h
+          overrides:
+            - name: 'Space usage only for datasets with a quota'
+              step: '1'
+              filter:
+                conditions:
+                  - macro: '{#DATASET.LIMITED}'
+                    value: ^0$
+                    formulaid: A
+              operations:
+                - operationobject: ITEM_PROTOTYPE
+                  operator: LIKE
+                  value: 'Space: Total'
+                  discover: NO_DISCOVER
+                - operationobject: ITEM_PROTOTYPE
+                  operator: LIKE
+                  value: 'Space: Used, in %'
+                  discover: NO_DISCOVER
+                - operationobject: TRIGGER_PROTOTYPE
+                  operator: LIKE
+                  value: 'Space is'
+                  discover: NO_DISCOVER
         - uuid: 08039e570bd7417294d043f4f7bf960f
           name: 'Pool discovery'
           type: DEPENDENT
@@ -1349,6 +1469,12 @@ zabbix_export:
         - macro: '{$ZFS.DATASET.NAME.NOT_MATCHES}'
           value: '([a-z-0-9]{64}$|[a-z-0-9]{64}-init$)'
           description: 'Used for dataset discovery. The default skips datasets created by the Docker ZFS storage driver.'
+        - macro: '{$ZFS.DATASET.PUSED.MAX.CRIT}'
+          value: '90'
+          description: 'Critical threshold of dataset space usage relative to its quota, in %. Can be used with the dataset name as context.'
+        - macro: '{$ZFS.DATASET.PUSED.MAX.WARN}'
+          value: '80'
+          description: 'Warning threshold of dataset space usage relative to its quota, in %. Can be used with the dataset name as context.'
         - macro: '{$ZFS.POOL.PUSED.MAX.CRIT}'
           value: '90'
           description: 'Critical threshold of pool space usage, in %. Can be used with the pool name as context.'
