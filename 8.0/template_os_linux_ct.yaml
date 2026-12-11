@@ -15,6 +15,9 @@ zabbix_export:
         - Removed items that show the host's values in a container: kernel limits (open files, processes), block devices, load average, CPU time per mode, local time (a container has no clock of its own).
         - Operating system read from /etc/os-release (system.sw.os[name]); /proc/version shows the host's kernel.
         - 'System description' (uname) and the dashboard removed.
+        - Added OOM kill counter from /sys/fs/cgroup/memory.events with trigger.
+        - Added pressure (PSI) items for CPU, I/O and memory from the container's cgroup (/sys/fs/cgroup/*.pressure) with I/O and memory triggers, plus graph 'LXC: Pressure (PSI)'.
+        - Removed 'Number of logged in users' and the trigger on installed packages changes (fires on every update).
         - Host ZFS datasets bind-mounted into the container (mount option noacl) excluded from filesystem discovery: they are monitored on the PVE host.
         - Trigger prefix 'LXC:' instead of 'Linux:'.
         
@@ -39,6 +42,9 @@ zabbix_export:
         - Removed items that show the host's values in a container: kernel limits (open files, processes), block devices, load average, CPU time per mode, local time (a container has no clock of its own).
         - Operating system read from /etc/os-release (system.sw.os[name]); /proc/version shows the host's kernel.
         - 'System description' (uname) and the dashboard removed.
+        - Added OOM kill counter from /sys/fs/cgroup/memory.events with trigger.
+        - Added pressure (PSI) items for CPU, I/O and memory from the container's cgroup (/sys/fs/cgroup/*.pressure) with I/O and memory triggers, plus graph 'LXC: Pressure (PSI)'.
+        - Removed 'Number of logged in users' and the trigger on installed packages changes (fires on every update).
         - Host ZFS datasets bind-mounted into the container (mount option noacl) excluded from filesystem discovery: they are monitored on the PVE host.
         - Trigger prefix 'LXC:' instead of 'Linux:'.
         
@@ -100,6 +106,35 @@ zabbix_export:
           tags:
             - tag: component
               value: application
+        - uuid: 18bd21071b2f44048859aef2abd3623f
+          name: 'OOM kills'
+          type: DEPENDENT
+          key: cgroup.memory.oom_kill
+          description: 'Number of processes killed by the OOM killer because the container hit its memory limit, since container start. Read from oom_kill in /sys/fs/cgroup/memory.events.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '(?m)^oom_kill (\d+)'
+                - \1
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: 'vfs.file.contents[/sys/fs/cgroup/memory.events]'
+          tags:
+            - tag: component
+              value: memory
+          triggers:
+            - uuid: 6bec0ca2884344b887bd021f4a972b60
+              expression: 'change(/Linux CT by Zabbix agent/cgroup.memory.oom_kill)>0'
+              name: 'LXC: Process killed by OOM killer'
+              opdata: 'OOM kills since container start: {ITEM.LASTVALUE1}'
+              priority: AVERAGE
+              description: 'The container hit its memory limit and the kernel killed a process. Check which service died and raise the memory limit or reduce usage. Acknowledge to close the problem manually.'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
         - uuid: 1a2940bd4dcf4af6b3e6c94e077d7076
           name: 'Number of processes'
           key: proc.num
@@ -112,6 +147,127 @@ zabbix_export:
           tags:
             - tag: component
               value: system
+        - uuid: 023d7e79a07d40809047405a394205da
+          name: 'CPU pressure (PSI): some avg60'
+          type: DEPENDENT
+          key: psi.cpu.some.avg60
+          value_type: FLOAT
+          units: '%'
+          description: 'Share of time in the last 60s during which at least one task of the container waited for CPU.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'some avg10=[0-9.]+ avg60=([0-9.]+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/sys/fs/cgroup/cpu.pressure]'
+          tags:
+            - tag: component
+              value: cpu
+        - uuid: 8a1e9950a44b4a91be36843ae6f4ed6f
+          name: 'I/O pressure (PSI): full avg60'
+          type: DEPENDENT
+          key: psi.io.full.avg60
+          value_type: FLOAT
+          units: '%'
+          description: 'Share of time in the last 60s during which all non-idle tasks of the container were stalled on I/O.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'full avg10=[0-9.]+ avg60=([0-9.]+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/sys/fs/cgroup/io.pressure]'
+          tags:
+            - tag: component
+              value: storage
+          triggers:
+            - uuid: 866abe35403b481ea214245f30e6ac80
+              expression: 'min(/Linux CT by Zabbix agent/psi.io.full.avg60,10m)>{$PSI.IO.FULL.AVG60.WARN}'
+              name: 'LXC: High I/O pressure (full)'
+              event_name: 'LXC: High I/O pressure (PSI full avg60 >{$PSI.IO.FULL.AVG60.WARN}% for 10m)'
+              opdata: 'PSI full avg60: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              description: 'All non-idle tasks of the container are regularly stalled waiting for disk I/O.'
+              tags:
+                - tag: scope
+                  value: performance
+        - uuid: d6e0880c708e45bfa4f2338c39330a1a
+          name: 'I/O pressure (PSI): some avg60'
+          type: DEPENDENT
+          key: psi.io.some.avg60
+          value_type: FLOAT
+          units: '%'
+          description: 'Share of time in the last 60s during which at least one task of the container was stalled on I/O.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'some avg10=[0-9.]+ avg60=([0-9.]+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/sys/fs/cgroup/io.pressure]'
+          tags:
+            - tag: component
+              value: storage
+        - uuid: 856ddb3eda0e49f0b0f65af814a051e3
+          name: 'Memory pressure (PSI): full avg60'
+          type: DEPENDENT
+          key: psi.memory.full.avg60
+          value_type: FLOAT
+          units: '%'
+          description: 'Share of time in the last 60s during which all non-idle tasks of the container were stalled on memory (reclaim, swap-in, refaults).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'full avg10=[0-9.]+ avg60=([0-9.]+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/sys/fs/cgroup/memory.pressure]'
+          tags:
+            - tag: component
+              value: memory
+          triggers:
+            - uuid: 8654e87f2f444967bf307279e2cb09fa
+              expression: 'min(/Linux CT by Zabbix agent/psi.memory.full.avg60,5m)>{$PSI.MEM.FULL.AVG60.HIGH}'
+              name: 'LXC: High memory pressure (full)'
+              event_name: 'LXC: High memory pressure (PSI full avg60 >{$PSI.MEM.FULL.AVG60.HIGH}% for 5m)'
+              opdata: 'PSI full avg60: {ITEM.LASTVALUE1}'
+              priority: HIGH
+              description: 'All non-idle tasks of the container are regularly stalled waiting for memory. The container is thrashing.'
+              tags:
+                - tag: scope
+                  value: performance
+        - uuid: 979a02c91a0c45c48f1b9d606643c2c1
+          name: 'Memory pressure (PSI): some avg60'
+          type: DEPENDENT
+          key: psi.memory.some.avg60
+          value_type: FLOAT
+          units: '%'
+          description: 'Share of time in the last 60s during which at least one task of the container was stalled on memory.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'some avg10=[0-9.]+ avg60=([0-9.]+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/sys/fs/cgroup/memory.pressure]'
+          tags:
+            - tag: component
+              value: memory
+          triggers:
+            - uuid: 1e4badbf01804bd182e17a76d9eb0e59
+              expression: 'min(/Linux CT by Zabbix agent/psi.memory.some.avg60,10m)>{$PSI.MEM.SOME.AVG60.WARN}'
+              name: 'LXC: Memory pressure (some)'
+              event_name: 'LXC: Memory pressure (PSI some avg60 >{$PSI.MEM.SOME.AVG60.WARN}% for 10m)'
+              opdata: 'PSI some avg60: {ITEM.LASTVALUE1}'
+              priority: WARNING
+              description: 'Tasks of the container are regularly stalled waiting for memory.'
+              dependencies:
+                - name: 'LXC: High memory pressure (full)'
+                  expression: 'min(/Linux CT by Zabbix agent/psi.memory.full.avg60,5m)>{$PSI.MEM.FULL.AVG60.HIGH}'
+              tags:
+                - tag: scope
+                  value: performance
         - uuid: a9165282b1874a83aec21820a8272480
           name: 'System name'
           key: system.hostname
@@ -193,22 +349,6 @@ zabbix_export:
           tags:
             - tag: component
               value: os
-          triggers:
-            - uuid: 1d94c585206c49bdbf8219e1d3f1a960
-              expression: 'change(/Linux CT by Zabbix agent/system.sw.packages.get)<>0'
-              name: 'LXC: Number of installed packages has been changed'
-              priority: WARNING
-              manual_close: 'YES'
-              tags:
-                - tag: scope
-                  value: notice
-        - uuid: 25fba16e29ac46dc9b0fd8cd14f9c62a
-          name: 'Number of logged in users'
-          key: system.users.num
-          description: 'The number of users who are currently logged in.'
-          tags:
-            - tag: component
-              value: environment
         - uuid: c4865fbf8e20496d8f81e59e4943da84
           name: 'Checksum of /etc/passwd'
           key: 'vfs.file.cksum[/etc/passwd,sha256]'
@@ -235,6 +375,42 @@ zabbix_export:
               tags:
                 - tag: scope
                   value: security
+        - uuid: 4b02a52c3de24998820f7074b4e79f7e
+          name: 'CPU pressure (PSI): Get data'
+          key: 'vfs.file.contents[/sys/fs/cgroup/cpu.pressure]'
+          history: '0'
+          value_type: TEXT
+          description: 'Raw content of /sys/fs/cgroup/cpu.pressure (the container''s cgroup), used by dependent items.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 5a1f34aa7e0d407db161e5133592e188
+          name: 'I/O pressure (PSI): Get data'
+          key: 'vfs.file.contents[/sys/fs/cgroup/io.pressure]'
+          history: '0'
+          value_type: TEXT
+          description: 'Raw content of /sys/fs/cgroup/io.pressure (the container''s cgroup), used by dependent items.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 2627ec339c1245609794fa166ae48835
+          name: 'Memory events: Get data'
+          key: 'vfs.file.contents[/sys/fs/cgroup/memory.events]'
+          history: '0'
+          value_type: TEXT
+          description: 'Raw content of /sys/fs/cgroup/memory.events (the container''s cgroup), used by dependent items.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: f9d2d2cd75ed4419bf6f5c56585ce854
+          name: 'Memory pressure (PSI): Get data'
+          key: 'vfs.file.contents[/sys/fs/cgroup/memory.pressure]'
+          history: '0'
+          value_type: TEXT
+          description: 'Raw content of /sys/fs/cgroup/memory.pressure (the container''s cgroup), used by dependent items.'
+          tags:
+            - tag: component
+              value: raw
         - uuid: 542a2beede794fc5809b98548bc19a3e
           name: 'Zabbix agent availability'
           type: INTERNAL
@@ -571,6 +747,36 @@ zabbix_export:
             priority: '1'
             label: 'Seconds since the last Zabbix agent seen'
             description: 'Timeout after which agent is considered unavailable.'
+        - macro: '{$PSI.IO.FULL.AVG60.WARN}'
+          value: '10'
+          description: 'PSI I/O full avg60 threshold in % for the warning trigger.'
+          config:
+            type: TEXT
+            priority: '23'
+            section_name: Thresholds
+            label: 'Threshold of I/O pressure (full)'
+            description: 'PSI I/O full avg60 threshold in % for the warning trigger. In the range from 0 to 100 inclusive.'
+            regex: '^-?([0-9]+|(([0-9]+)\.([0-9]+)))$'
+        - macro: '{$PSI.MEM.FULL.AVG60.HIGH}'
+          value: '5'
+          description: 'PSI memory full avg60 threshold in % for the high trigger.'
+          config:
+            type: TEXT
+            priority: '24'
+            section_name: Thresholds
+            label: 'Threshold of memory pressure (full)'
+            description: 'PSI memory full avg60 threshold in % for the high trigger. In the range from 0 to 100 inclusive.'
+            regex: '^-?([0-9]+|(([0-9]+)\.([0-9]+)))$'
+        - macro: '{$PSI.MEM.SOME.AVG60.WARN}'
+          value: '10'
+          description: 'PSI memory some avg60 threshold in % for the warning trigger.'
+          config:
+            type: TEXT
+            priority: '25'
+            section_name: Thresholds
+            label: 'Threshold of memory pressure (some)'
+            description: 'PSI memory some avg60 threshold in % for the warning trigger. In the range from 0 to 100 inclusive.'
+            regex: '^-?([0-9]+|(([0-9]+)\.([0-9]+)))$'
         - macro: '{$VFS.FS.FSNAME.MATCHES}'
           value: .+
           description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
@@ -672,6 +878,33 @@ zabbix_export:
             - value: '1'
               newvalue: Up
   graphs:
+    - uuid: 26213307a392456c914679726ddb3b4a
+      name: 'LXC: Pressure (PSI)'
+      graph_items:
+        - color: 199C0D
+          item:
+            host: 'Linux CT by Zabbix agent'
+            key: psi.cpu.some.avg60
+        - sortorder: '1'
+          color: 2774A4
+          item:
+            host: 'Linux CT by Zabbix agent'
+            key: psi.io.some.avg60
+        - sortorder: '2'
+          color: 6C59DC
+          item:
+            host: 'Linux CT by Zabbix agent'
+            key: psi.io.full.avg60
+        - sortorder: '3'
+          color: F7941D
+          item:
+            host: 'Linux CT by Zabbix agent'
+            key: psi.memory.some.avg60
+        - sortorder: '4'
+          color: F63100
+          item:
+            host: 'Linux CT by Zabbix agent'
+            key: psi.memory.full.avg60
     - uuid: 17e73778f1f14249a6ffdec73e472200
       name: 'LXC: Processes'
       graph_items:
