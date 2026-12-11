@@ -1,0 +1,123 @@
+zabbix_export:
+  version: '8.0'
+  template_groups:
+    - uuid: 846977d1dfed4968bc5f8bdb363285bc
+      name: 'Templates/Operating systems'
+  templates:
+    - uuid: e2f3a4a50d9a46e98119fdd2ae0e8e72
+      template: 'Directory size by Zabbix agent'
+      name: 'Directory size by Zabbix agent'
+      description: |
+        Monitors the disk usage of every subdirectory of {$DIR.SIZE.PATH}, e.g. one directory per Docker Compose project including its bind volumes. Subdirectories smaller than {$DIR.SIZE.MIN} are not discovered.
+
+        One "du -B1 --max-depth=1" run as root (subdirectories may be owned by other users, e.g. container volumes) provides all values. Requires Zabbix agent 7.0 or newer (per-item timeout) and the companion files from 8.0/template_os_directory_size_files/ in this repository.
+
+        Setup on the monitored host:
+        1. install -m 0755 zbx_dir_size.sh /usr/local/bin/zbx_dir_size.sh
+        2. install -m 0440 sudoers_zabbix_dir_size /etc/sudoers.d/zabbix_dir_size && visudo -c
+        3. Copy userparameter_dir_size.conf to /etc/zabbix/zabbix_agentd.d/ (agent) or /etc/zabbix/zabbix_agent2.d/ (agent 2) and restart the agent.
+        4. Test: sudo -u zabbix sudo -n /usr/local/bin/zbx_dir_size.sh /opt/docker
+        5. Set {$DIR.SIZE.PATH} on the host.
+      groups:
+        - name: 'Templates/Operating systems'
+      items:
+        - uuid: 5dd710b69847419586a1371fb54c4994
+          name: 'Get directory sizes'
+          key: 'dir.size.get["{$DIR.SIZE.PATH}"]'
+          delay: '{$DIR.SIZE.INTERVAL}'
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Disk usage of all subdirectories of {$DIR.SIZE.PATH} in bytes, as JSON: [{"name": "<subdirectory>", "size": <bytes>}]. All other items depend on this one.'
+          timeout: 5m
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  // du prints "<bytes>\t<path>" per subdirectory and the base directory last; other lines are error messages
+                  var re = /^(\d+)\t(\/.*)$/, dirs = [];
+                  value.split('\n').forEach(function (line) {
+                      var m = re.exec(line);
+                      if (m) {
+                          dirs.push({name: m[2].split('/').pop(), size: Number(m[1])});
+                      }
+                  });
+                  if (dirs.length === 0) {
+                      throw 'Unexpected output: ' + value;
+                  }
+                  dirs.pop();
+                  return JSON.stringify(dirs);
+          tags:
+            - tag: component
+              value: raw
+      discovery_rules:
+        - uuid: 6b54d05db13546a6a660b81244c708dc
+          name: 'Directory discovery'
+          type: DEPENDENT
+          key: dir.size.discovery
+          description: 'Discovers subdirectories of {$DIR.SIZE.PATH} of at least {$DIR.SIZE.MIN}.'
+          item_prototypes:
+            - uuid: e0f1c6b3d2b3431ab18647ace0927f09
+              name: 'Directory [{#DIRNAME}]: Size'
+              type: DEPENDENT
+              key: 'dir.size["{#DIRNAME}"]'
+              history: 90d
+              units: B
+              description: 'Disk usage of {$DIR.SIZE.PATH}/{#DIRNAME}.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.name == ''{#DIRNAME}'')].size.first()'
+              master_item:
+                key: 'dir.size.get["{$DIR.SIZE.PATH}"]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: directory
+                  value: '{#DIRNAME}'
+              trigger_prototypes:
+                - uuid: d25ef02b6e4e415aa19174a4176351aa
+                  expression: 'last(/Directory size by Zabbix agent/dir.size["{#DIRNAME}"])-last(/Directory size by Zabbix agent/dir.size["{#DIRNAME}"],#1:now-1d)>{$DIR.GROWTH.MAX:"{#DIRNAME}"}'
+                  name: 'Directory [{#DIRNAME}]: Grew by more than {$DIR.GROWTH.MAX:"{#DIRNAME}"} in 24h'
+                  opdata: 'Size: {ITEM.LASTVALUE1}'
+                  priority: WARNING
+                  description: 'The directory grew by more than {$DIR.GROWTH.MAX:"{#DIRNAME}"} compared to its size 24 hours ago. Resolves once the growth over the last 24 hours drops below the threshold.'
+                  tags:
+                    - tag: scope
+                      value: capacity
+          master_item:
+            key: 'dir.size.get["{$DIR.SIZE.PATH}"]'
+          lld_macro_paths:
+            - lld_macro: '{#DIRNAME}'
+              path: $.name
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var min = '{$DIR.SIZE.MIN}',
+                      m = /^(\d+(?:\.\d+)?)([KMGT]?)$/.exec(min);
+                  if (m === null) {
+                      throw 'Invalid minimum directory size: ' + min;
+                  }
+                  var limit = Number(m[1]) * Math.pow(1024, ' KMGT'.indexOf(m[2] || ' '));
+                  return JSON.stringify(JSON.parse(value).filter(function (d) {
+                      return d.size >= limit;
+                  }));
+      tags:
+        - tag: class
+          value: os
+        - tag: target
+          value: linux
+      macros:
+        - macro: '{$DIR.GROWTH.MAX}'
+          value: 1G
+          description: 'Growth within 24 hours above which a problem is raised. Use context for a single directory, e.g. {$DIR.GROWTH.MAX:"immich"}.'
+        - macro: '{$DIR.SIZE.INTERVAL}'
+          value: 1h
+          description: 'How often the directory sizes are collected.'
+        - macro: '{$DIR.SIZE.MIN}'
+          value: 1M
+          description: 'Subdirectories smaller than this are not discovered. Bytes, or with suffix K, M, G or T.'
+        - macro: '{$DIR.SIZE.PATH}'
+          value: /opt/docker
+          description: 'Absolute path of the directory whose subdirectories are monitored.'

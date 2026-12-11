@@ -1,0 +1,12 @@
+# Allow the Zabbix agent to run the directory size check as root.
+#
+# Install with:
+#   install -m 0440 sudoers_zabbix_dir_size /etc/sudoers.d/zabbix_dir_size
+#   visudo -cf /etc/sudoers.d/zabbix_dir_size
+#
+# The script accepts one absolute directory path and only runs du on it. To limit
+# which directories may be measured, replace * with a path pattern, e.g. /opt/*
+
+Defaults:zabbix !requiretty
+Defaults!/usr/local/bin/zbx_dir_size.sh !syslog
+zabbix ALL=(root) NOPASSWD: /usr/local/bin/zbx_dir_size.sh *
