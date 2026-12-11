@@ -5,1003 +5,1403 @@ zabbix_export:
       name: 'Templates/Operating systems'
   templates:
     - uuid: 47d3c2ff933947368d4bee4b1184d69b
-      template: 'ZFS on Linux'
-      name: 'ZFS on Linux'
+      template: 'ZFS by Zabbix agent'
+      name: 'ZFS by Zabbix agent'
+      description: |
+        Monitors OpenZFS on Linux: ARC, ZIL, pools (space, health, I/O, scrub and resilver), vdevs (state and error counters) and datasets (space, snapshots, compression).
+        SLOG and L2ARC items are created only while such a device exists.
+
+        Space triggers exist for pools only: mounted datasets are already covered by the filesystem discovery of "Linux by Zabbix agent" (fstype zfs).
+
+        Requires OpenZFS 2.3 or newer (JSON output of zpool/zfs) and the companion file from 8.0/template_os_zfs_files/ in this repository. No sudo is needed.
+
+        Setup on the monitored host:
+        1. Remove an older ZFS UserParameter file (e.g. zfs.conf or userparams_zol_*.conf): duplicate keys stop the agent from starting.
+        2. Copy userparameter_zfs.conf to /etc/zabbix/zabbix_agentd.d/ (agent) or /etc/zabbix/zabbix_agent2.d/ (agent 2) and restart the agent.
+        3. Test: zabbix_agentd -t zfs.pool.status.get (or zabbix_agent2 -t ...).
       groups:
         - name: 'Templates/Operating systems'
       items:
+        - uuid: 5cfe51aacf4f4bdfaa29cdc4d3a891e4
+          name: 'Get ARC statistics'
+          key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Raw ARC kstat counters. All ARC and L2ARC items depend on this one.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 596cb30dbc834cc3afe0e95ec2679e4d
+          name: 'Get ZIL statistics'
+          key: 'vfs.file.contents[/proc/spl/kstat/zfs/zil]'
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Raw ZIL kstat counters. All ZIL and SLOG items depend on this one.'
+          tags:
+            - tag: component
+              value: raw
         - uuid: 4ecabdcb2104460f83c2ad5f18fd98f9
           name: 'ZFS version'
           key: 'vfs.file.contents[/sys/module/zfs/version]'
-          delay: 1h
-          history: 30d
-          value_type: TEXT
+          delay: 15m
+          value_type: CHAR
+          trends: '0'
+          description: 'Version of the loaded ZFS kernel module.'
+          preprocessing:
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
           tags:
             - tag: component
               value: storage
           triggers:
             - uuid: 879881de9f8b4b97b5270df192d86850
-              expression: '(last(/ZFS on Linux/vfs.file.contents[/sys/module/zfs/version],#1)<>last(/ZFS on Linux/vfs.file.contents[/sys/module/zfs/version],#2))>0'
+              expression: 'change(/ZFS by Zabbix agent/vfs.file.contents[/sys/module/zfs/version]) and length(last(/ZFS by Zabbix agent/vfs.file.contents[/sys/module/zfs/version]))>0'
               name: 'ZFS: Version has changed'
               event_name: 'ZFS: Version has changed (new version: {ITEM.VALUE})'
               priority: INFO
+              description: 'The ZFS kernel module version has changed. Acknowledge to close the problem manually.'
+              manual_close: 'YES'
               tags:
                 - tag: scope
                   value: notice
+        - uuid: 8c8129f814fe47ae9c71e636599acd90
+          name: 'ARC: Hit ratio, in %'
+          type: CALCULATED
+          key: zfs.arcstats.hit_ratio
+          value_type: FLOAT
+          units: '%'
+          params: '100*last(//zfs.arcstats.rate[hits])/(last(//zfs.arcstats.rate[hits])+last(//zfs.arcstats.rate[misses])+0.000001)'
+          description: 'Share of ARC lookups served from memory, over the last collection interval.'
+          tags:
+            - tag: component
+              value: storage
+        - uuid: c160085b1b2646678e6602c242b6b10a
+          name: 'ARC: Hits per second'
+          type: DEPENDENT
+          key: 'zfs.arcstats.rate[hits]'
+          value_type: FLOAT
+          description: 'ARC lookups served from memory.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\nhits\s+\d+\s+(\d+)'
+                - \1
+            - type: CHANGE_PER_SECOND
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
+          tags:
+            - tag: component
+              value: storage
+        - uuid: 1e03df5379ed4dc6a0b27b4d63ee4e14
+          name: 'ARC: Misses per second'
+          type: DEPENDENT
+          key: 'zfs.arcstats.rate[misses]'
+          value_type: FLOAT
+          description: 'ARC lookups that had to read from disk (or L2ARC).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\nmisses\s+\d+\s+(\d+)'
+                - \1
+            - type: CHANGE_PER_SECOND
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
+          tags:
+            - tag: component
+              value: storage
         - uuid: 6b5fc935fe194d30badea64eaf3f317f
-          name: 'ZFS ARC: dnode limit'
+          name: 'ARC: Dnode size, limit'
+          type: DEPENDENT
           key: 'zfs.arcstats[arc_dnode_limit]'
-          history: 30d
           units: B
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 0b7d673688e3429d92aa349762729f83
-          name: 'ZFS ARC: meta limit'
-          key: 'zfs.arcstats[arc_meta_limit]'
-          history: 30d
-          units: B
-          tags:
-            - tag: component
-              value: storage
-        - uuid: b0b5004458494182bf874545f8eb4e41
-          name: 'ZFS ARC: meta used'
-          key: 'zfs.arcstats[arc_meta_used]'
-          history: 30d
-          units: B
-          description: 'arc_meta_used = hdr_size + metadata_size + dbuf_size + dnode_size + bonus_size'
+          description: 'Upper limit for dnodes in the ARC (zfs_arc_dnode_limit or zfs_arc_dnode_limit_percent).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\narc_dnode_limit\s+\d+\s+(\d+)'
+                - \1
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: 795ab079ba13461c872ee1d5c0295704
-          name: 'ZFS ARC: bonus size'
+          name: 'ARC: Bonus size'
+          type: DEPENDENT
           key: 'zfs.arcstats[bonus_size]'
-          history: 30d
           units: B
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\nbonus_size\s+\d+\s+(\d+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: 34a1fb79b2b64ce08ec5b377211372d7
-          name: 'ZFS ARC max size'
+          name: 'ARC: Target size, max'
+          type: DEPENDENT
           key: 'zfs.arcstats[c_max]'
-          history: 30d
           units: B
+          description: 'Maximum size the ARC may grow to (zfs_arc_max).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\nc_max\s+\d+\s+(\d+)'
+                - \1
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: d60b8e4f7a3d4bea972e7fe04c3bb5ca
-          name: 'ZFS ARC minimum size'
+          name: 'ARC: Target size, min'
+          type: DEPENDENT
           key: 'zfs.arcstats[c_min]'
-          history: 30d
           units: B
+          description: 'Minimum size the ARC shrinks to under memory pressure (zfs_arc_min).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\nc_min\s+\d+\s+(\d+)'
+                - \1
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: 5e12dd98f1644f5a87cc5ded5d2e55d8
-          name: 'ZFS ARC: data size'
+          name: 'ARC: Data size'
+          type: DEPENDENT
           key: 'zfs.arcstats[data_size]'
-          history: 30d
           units: B
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\ndata_size\s+\d+\s+(\d+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: 522a0f33c90047bab4f55b7214f51dea
-          name: 'ZFS ARC: dbuf size'
+          name: 'ARC: Dbuf size'
+          type: DEPENDENT
           key: 'zfs.arcstats[dbuf_size]'
-          history: 30d
           units: B
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\ndbuf_size\s+\d+\s+(\d+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: a3d10ebb57984a829f780a229fc9617c
-          name: 'ZFS ARC: dnode size'
+          name: 'ARC: Dnode size'
+          type: DEPENDENT
           key: 'zfs.arcstats[dnode_size]'
-          history: 30d
           units: B
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\ndnode_size\s+\d+\s+(\d+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: 184eef57aa034cf8acaf6a8f0e02395b
-          name: 'ZFS ARC: header size'
+          name: 'ARC: Header size'
+          type: DEPENDENT
           key: 'zfs.arcstats[hdr_size]'
-          history: 30d
           units: B
-          tags:
-            - tag: component
-              value: storage
-        - uuid: cb7bcc02dfc14329a361e194145871c0
-          name: 'ZFS ARC: hits'
-          key: 'zfs.arcstats[hits]'
-          history: 30d
           preprocessing:
-            - type: CHANGE_PER_SECOND
-          tags:
-            - tag: component
-              value: storage
-        - uuid: f0ea20eb77e647a18d5960b915fdb8dd
-          name: 'ZFS ARC L2: hits'
-          key: 'zfs.arcstats[l2_hits]'
-          history: 30d
-          preprocessing:
-            - type: CHANGE_PER_SECOND
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 2c6da502ea084cc8b11cab8d3c85752a
-          name: 'ZFS ARC L2: misses'
-          key: 'zfs.arcstats[l2_misses]'
-          history: 30d
-          preprocessing:
-            - type: CHANGE_PER_SECOND
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 79c13311cea242448705d1d926683689
-          name: 'ZFS ARC L2 current size'
-          key: 'zfs.arcstats[l2_size]'
-          history: 30d
-          units: B
+            - type: REGEX
+              parameters:
+                - '\nhdr_size\s+\d+\s+(\d+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: 8df273b6e0904c9ab140f8f13f6ca973
-          name: 'ZFS ARC: metadata size'
+          name: 'ARC: Metadata size'
+          type: DEPENDENT
           key: 'zfs.arcstats[metadata_size]'
-          history: 30d
           units: B
-          tags:
-            - tag: component
-              value: storage
-        - uuid: dcd96743ed984018bff5d16105693606
-          name: 'ZFS ARC MFU: hits'
-          key: 'zfs.arcstats[mfu_hits]'
-          history: 30d
           preprocessing:
-            - type: CHANGE_PER_SECOND
+            - type: REGEX
+              parameters:
+                - '\nmetadata_size\s+\d+\s+(\d+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: 1015ebe8ef6f4626ae7967bf6358f1b3
-          name: 'ZFS ARC MFU: size'
+          name: 'ARC: MFU size'
+          type: DEPENDENT
           key: 'zfs.arcstats[mfu_size]'
-          history: 30d
           units: B
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 1298a265a6784e63a166b768e1faf67e
-          name: 'ZFS ARC: misses'
-          key: 'zfs.arcstats[misses]'
-          history: 30d
+          description: 'ARC data in the most frequently used list.'
           preprocessing:
-            - type: CHANGE_PER_SECOND
-          tags:
-            - tag: component
-              value: storage
-        - uuid: c85d0e9e1b464748a20148e2f2507609
-          name: 'ZFS ARC MRU: hits'
-          key: 'zfs.arcstats[mru_hits]'
-          history: 30d
-          preprocessing:
-            - type: CHANGE_PER_SECOND
+            - type: REGEX
+              parameters:
+                - '\nmfu_size\s+\d+\s+(\d+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: 50954c7b43d745d09990011df4d7448c
-          name: 'ZFS ARC MRU: size'
+          name: 'ARC: MRU size'
+          type: DEPENDENT
           key: 'zfs.arcstats[mru_size]'
-          history: 30d
           units: B
+          description: 'ARC data in the most recently used list.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\nmru_size\s+\d+\s+(\d+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
         - uuid: cd225da5a02346a58dbe0c9808a628eb
-          name: 'ZFS ARC current size'
+          name: 'ARC: Size'
+          type: DEPENDENT
           key: 'zfs.arcstats[size]'
-          history: 30d
           units: B
+          description: 'Current size of the ARC in memory.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\nsize\s+\d+\s+(\d+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
           tags:
             - tag: component
               value: storage
-        - uuid: 8c8129f814fe47ae9c71e636599acd90
-          name: 'ZFS ARC cache hit ratio'
-          type: CALCULATED
-          key: zfs.arcstats_hit_ratio
-          history: 30d
+        - uuid: 58ee61d142a845839a9bcb928e02fa19
+          name: 'Get datasets'
+          key: zfs.dataset.get
+          delay: 5m
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Output of "zfs list -j" for all filesystems and volumes. Dataset discovery and items depend on this one.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: eea7cb4a44b6497a9a06baa32eadcd11
+          name: 'Get pool list'
+          key: zfs.pool.get
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Output of "zpool list -j" with space properties. Pool discovery and space items depend on this one.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 3b4512b4680c4f518ccadc991018d7d9
+          name: 'Get pool status'
+          key: zfs.pool.status.get
+          history: '0'
+          value_type: TEXT
+          trends: '0'
+          description: 'Output of "zpool status -j --json-flat-vdevs". Health, scan, vdev, SLOG and L2ARC data depend on this one.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: c5c365701d7a421293aa18e16ac9c80b
+          name: 'ZIL: Commits per second'
+          type: DEPENDENT
+          key: 'zfs.zil.rate[zil_commit_count]'
           value_type: FLOAT
-          units: '%'
-          params: '100*(last(//zfs.arcstats[hits])/(last(//zfs.arcstats[hits])+count(//zfs.arcstats[hits],#1,,"0")+last(//zfs.arcstats[misses])))'
+          description: 'ZIL commits, i.e. synchronous write requests (fsync, O_SYNC, sync=always) that had to wait for the log.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\nzil_commit_count\s+\d+\s+(\d+)'
+                - \1
+            - type: CHANGE_PER_SECOND
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/zil]'
           tags:
             - tag: component
               value: storage
-        - uuid: 577a20e7636b4bc3b9892620e1668c74
-          name: 'ZFS ARC L2 cache hit ratio'
-          type: CALCULATED
-          key: zfs.arcstats_l2_hit_ratio
-          history: 30d
+        - uuid: 8a5644b559f34a60b5e42e5d83f93294
+          name: 'ZIL: Intent transactions per second'
+          type: DEPENDENT
+          key: 'zfs.zil.rate[zil_itx_count]'
           value_type: FLOAT
-          units: '%'
-          params: '100*(last(//zfs.arcstats[l2_hits])/(last(//zfs.arcstats[l2_hits])+count(//zfs.arcstats[l2_hits],#1,,"0")+last(//zfs.arcstats[l2_misses])))'
+          description: 'Intent log transactions created.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\nzil_itx_count\s+\d+\s+(\d+)'
+                - \1
+            - type: CHANGE_PER_SECOND
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/zil]'
           tags:
             - tag: component
               value: storage
-        - uuid: b8e60d729e0e4de998520e92c87b7a16
-          name: 'ZFS ARC L2 total read'
-          type: CALCULATED
-          key: zfs.arcstats_l2_total_read
-          history: 30d
-          units: B
-          params: 'last(//zfs.arcstats[l2_hits])+last(//zfs.arcstats[l2_misses])'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: e644390a9c9743f2844dbc9ef8806a8f
-          name: 'ZFS ARC total read'
-          type: CALCULATED
-          key: zfs.arcstats_total_read
-          history: 30d
-          units: B
-          params: 'last(//zfs.arcstats[hits])+last(//zfs.arcstats[misses])'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: ebfb742fb123451c9632d12bde0957c4
-          name: 'ZFS ARC: dnode limit percent'
-          key: 'zfs.get.param[zfs_arc_dnode_limit_percent]'
-          delay: 1h
-          history: 30d
-          units: '%'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 18d8b817852848929f4e0b421cb21532
-          name: 'ZFS ARC: meta limit percent'
-          key: 'zfs.get.param[zfs_arc_meta_limit_percent]'
-          delay: 1h
-          history: 30d
-          units: '%'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: d8a44fb843a340c39c91c7f6d8614d84
-          name: 'ZIL commit count'
-          key: 'zfs.zil[zil_commit_count]'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: ca52b9d1d9004e668fb85b59b28774c2
-          name: 'ZIL commit writer count'
-          key: 'zfs.zil[zil_commit_writer_count]'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: b753bdd8fddd4ee494179c2c6edee978
-          name: 'ZIL intent transaction size'
-          key: 'zfs.zil[zil_itx_copied_bytes]'
-          units: B
-          tags:
-            - tag: component
-              value: storage
-        - uuid: d9c2c89db10341a68e2bc23f55ae05aa
-          name: 'ZIL intent transaction copied count'
-          key: 'zfs.zil[zil_itx_copied_count]'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 834a2a0e8b9a4683bdf7f4332f3eccaf
-          name: 'ZIL intent transactions count'
-          key: 'zfs.zil[zil_itx_count]'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 32c93c96dc1c4f00839e4052ed8fe412
-          name: 'ZIL intent transaction indirect size'
-          key: 'zfs.zil[zil_itx_indirect_bytes]'
-          units: B
-          tags:
-            - tag: component
-              value: storage
-        - uuid: f06bf8cfe22f45b888aaad1b337a5724
-          name: 'ZIL intent transaction indirect count'
-          key: 'zfs.zil[zil_itx_indirect_count]'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 7301fd88b3b448ba896b195b7bc90a39
-          name: 'ZIL intent transaction metaslab normal size'
-          key: 'zfs.zil[zil_itx_metaslab_normal_bytes]'
-          units: B
-          tags:
-            - tag: component
-              value: storage
-        - uuid: e31babb9c33e4751b2b7b777465af13a
-          name: 'ZIL intent transaction metaslab normal count'
-          key: 'zfs.zil[zil_itx_metaslab_normal_count]'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 53c307889d9242cc84062b7d428400ce
-          name: 'ZIL intent transaction metaslab slog size'
-          key: 'zfs.zil[zil_itx_metaslab_slog_bytes]'
-          units: B
-          tags:
-            - tag: component
-              value: storage
-        - uuid: a10ccdcc1b3043ea81ed6d95b58fb765
-          name: 'ZIL intent transaction metaslab slog count'
-          key: 'zfs.zil[zil_itx_metaslab_slog_count]'
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 4c9aac99a3c84d69a564981866f555d5
-          name: 'ZIL intent transaction need copy size'
-          key: 'zfs.zil[zil_itx_needcopy_bytes]'
-          units: B
-          tags:
-            - tag: component
-              value: storage
-        - uuid: 8136a993f86d4b1aa9b629c203fd25e8
-          name: 'ZIL intent transaction need copy count'
-          key: 'zfs.zil[zil_itx_needcopy_count]'
+        - uuid: 8d2c683867b84720a76836fa4c8de825
+          name: 'ZIL: Log writes to main pool'
+          type: DEPENDENT
+          key: 'zfs.zil.rate[zil_itx_metaslab_normal_bytes]'
+          value_type: FLOAT
+          units: Bps
+          description: 'Log data written to the main pool devices, i.e. not to a SLOG.'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '\nzil_itx_metaslab_normal_bytes\s+\d+\s+(\d+)'
+                - \1
+            - type: CHANGE_PER_SECOND
+          master_item:
+            key: 'vfs.file.contents[/proc/spl/kstat/zfs/zil]'
           tags:
             - tag: component
               value: storage
       discovery_rules:
+        - uuid: 9c2598158a6444cbba1a303b269545bf
+          name: 'L2ARC discovery'
+          type: DEPENDENT
+          key: zfs.l2arc.discovery
+          description: 'Creates the L2ARC items while at least one pool has a cache device.'
+          item_prototypes:
+            - uuid: 29c4f867e33845fe97b2f99756dadb61
+              name: 'L2ARC: Hit ratio, in %'
+              type: CALCULATED
+              key: 'zfs.l2arc.hit_ratio[{#L2ARC}]'
+              value_type: FLOAT
+              units: '%'
+              params: '100*last(//zfs.l2arc.rate[hits,{#L2ARC}])/(last(//zfs.l2arc.rate[hits,{#L2ARC}])+last(//zfs.l2arc.rate[misses,{#L2ARC}])+0.000001)'
+              description: 'Share of ARC misses served from the cache device, over the last collection interval.'
+              tags:
+                - tag: component
+                  value: storage
+            - uuid: 0934ab40b7254e28b0e7498287c78498
+              name: 'L2ARC: Hits per second'
+              type: DEPENDENT
+              key: 'zfs.l2arc.rate[hits,{#L2ARC}]'
+              value_type: FLOAT
+              preprocessing:
+                - type: REGEX
+                  parameters:
+                    - '\nl2_hits\s+\d+\s+(\d+)'
+                    - \1
+                - type: CHANGE_PER_SECOND
+              master_item:
+                key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
+              tags:
+                - tag: component
+                  value: storage
+            - uuid: 7ae18113e1264663980b24920e4f1fdf
+              name: 'L2ARC: Misses per second'
+              type: DEPENDENT
+              key: 'zfs.l2arc.rate[misses,{#L2ARC}]'
+              value_type: FLOAT
+              preprocessing:
+                - type: REGEX
+                  parameters:
+                    - '\nl2_misses\s+\d+\s+(\d+)'
+                    - \1
+                - type: CHANGE_PER_SECOND
+              master_item:
+                key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
+              tags:
+                - tag: component
+                  value: storage
+            - uuid: 46485f2d1e5c43f48eab144022fea8c8
+              name: 'L2ARC: Size'
+              type: DEPENDENT
+              key: 'zfs.l2arc.size[{#L2ARC}]'
+              units: B
+              description: 'Data held on the cache devices (uncompressed).'
+              preprocessing:
+                - type: REGEX
+                  parameters:
+                    - '\nl2_size\s+\d+\s+(\d+)'
+                    - \1
+              master_item:
+                key: 'vfs.file.contents[/proc/spl/kstat/zfs/arcstats]'
+              tags:
+                - tag: component
+                  value: storage
+          graph_prototypes:
+            - uuid: d18b6efd7cce4a02a1dea48a447070f8
+              name: 'L2ARC: Hit ratio'
+              ymin_type_1: FIXED
+              ymax_type_1: FIXED
+              graph_items:
+                - drawtype: GRADIENT_LINE
+                  color: 199C0D
+                  item:
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.l2arc.hit_ratio[{#L2ARC}]'
+          master_item:
+            key: zfs.pool.status.get
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  // one row while any pool has a cache vdev (class "l2cache"); the ARC is host-wide
+                  var pools = JSON.parse(value).pools || {}, found = false;
+                  Object.keys(pools).forEach(function (p) {
+                      var v = pools[p].vdevs || {};
+                      Object.keys(v).forEach(function (n) {
+                          if (v[n].class === 'l2cache') {
+                              found = true;
+                          }
+                      });
+                  });
+                  return JSON.stringify(found ? [{'{#L2ARC}': 'L2ARC'}] : []);
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
         - uuid: a82a1b7067904fecb06bcf5b88457192
-          name: 'ZFS Dataset discovery'
-          key: zfs.fileset.discovery
-          delay: 30m
+          name: 'Dataset discovery'
+          type: DEPENDENT
+          key: zfs.dataset.discovery
           filter:
             evaltype: AND
             conditions:
-              - macro: '{#FILESETNAME}'
-                value: '{$ZFS_FSNAME_MATCHES}'
-              - macro: '{#FILESETNAME}'
-                value: '{$ZFS_FSNAME_NOTMATCHES}'
+              - macro: '{#DATASET}'
+                value: '{$ZFS.DATASET.NAME.MATCHES}'
+              - macro: '{#DATASET}'
+                value: '{$ZFS.DATASET.NAME.NOT_MATCHES}'
                 operator: NOT_MATCHES_REGEX
-          lifetime: 2d
-          enabled_lifetime_type: DISABLE_NEVER
-          description: 'Discover ZFS dataset. Dataset names must contain a "/" else it''s a zpool.'
+          description: 'Discovers ZFS filesystems and volumes (including pool root datasets). Space alerts for mounted datasets come from the filesystem discovery of the Linux template.'
           item_prototypes:
-            - uuid: 4d7c96bd10b44754b2c8790b90c12046
-              name: 'ZFS dataset {#FILESETNAME}: Compression ratio'
-              key: 'zfs.get.compressratio[{#FILESETNAME}]'
-              delay: 30m
-              history: 30d
-              value_type: FLOAT
-              units: '%'
-              preprocessing:
-                - type: MULTIPLIER
-                  parameters:
-                    - '100'
-              tags:
-                - tag: component
-                  value: storage
             - uuid: e9df401ae71e45c8a3fdbbd146cdd57b
-              name: 'ZFS dataset {#FILESETNAME}: Available space'
-              key: 'zfs.get.fsinfo[{#FILESETNAME},available]'
-              delay: 5m
-              history: 30d
+              name: 'Dataset [{#DATASET}]: Space: Available'
+              type: DEPENDENT
+              key: 'zfs.dataset.available["{#DATASET}"]'
               units: B
+              description: 'Space available to the dataset and its children, taking quotas and pool free space into account.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.datasets["{#DATASET}"].properties.available.value'
+              master_item:
+                key: zfs.dataset.get
               tags:
                 - tag: component
                   value: storage
-            - uuid: ed63bb6942364281bcea80c54b6f8fcc
-              name: 'ZFS dataset {#FILESETNAME}: Referenced space'
-              key: 'zfs.get.fsinfo[{#FILESETNAME},referenced]'
-              delay: 5m
-              history: 30d
-              units: B
+                - tag: dataset
+                  value: '{#DATASET}'
+                - tag: pool
+                  value: '{#POOLNAME}'
+            - uuid: e275c512c40c4a45831fa6f98d366c0b
+              name: 'Dataset [{#DATASET}]: Compression ratio'
+              type: DEPENDENT
+              key: 'zfs.dataset.compressratio["{#DATASET}"]'
+              value_type: FLOAT
+              description: 'Compression ratio achieved for the referenced data, e.g. 1.5 means 1.5x.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.datasets["{#DATASET}"].properties.compressratio.value'
+              master_item:
+                key: zfs.dataset.get
               tags:
                 - tag: component
                   value: storage
-            - uuid: 7ef4530ddf464defb2a64ce674a82c8c
-              name: 'ZFS dataset {#FILESETNAME}: Space used by children'
-              key: 'zfs.get.fsinfo[{#FILESETNAME},usedbychildren]'
-              delay: 5m
-              history: 30d
-              units: B
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: 3c7f982147be49629c78aa67a1d8d56e
-              name: 'ZFS dataset {#FILESETNAME}: Space used by dataset'
-              key: 'zfs.get.fsinfo[{#FILESETNAME},usedbydataset]'
-              delay: 1h
-              history: 30d
-              units: B
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: cc0e02c58b28443eb78eeacc81095966
-              name: 'ZFS dataset {#FILESETNAME}: Space used by snapshots'
-              key: 'zfs.get.fsinfo[{#FILESETNAME},usedbysnapshots]'
-              delay: 5m
-              history: 30d
-              units: B
-              tags:
-                - tag: component
-                  value: storage
+                - tag: dataset
+                  value: '{#DATASET}'
+                - tag: pool
+                  value: '{#POOLNAME}'
             - uuid: a54feffafdb34ba08f1474ab4710088d
-              name: 'ZFS dataset {#FILESETNAME}: Space used'
-              key: 'zfs.get.fsinfo[{#FILESETNAME},used]'
-              delay: 5m
-              history: 30d
+              name: 'Dataset [{#DATASET}]: Space: Used'
+              type: DEPENDENT
+              key: 'zfs.dataset.used["{#DATASET}"]'
               units: B
+              description: 'Space consumed by the dataset and all its children and snapshots.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.datasets["{#DATASET}"].properties.used.value'
+              master_item:
+                key: zfs.dataset.get
               tags:
                 - tag: component
                   value: storage
-          trigger_prototypes:
-            - uuid: 9b592a2cba084bec9ceb4f82367e758b
-              expression: '( last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},used]) / ( last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},available]) + last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},used]) ) ) > ({$ZFS_HIGH_ALERT}/100)'
-              name: 'ZFS: Dataset {#FILESETNAME}: Disk space is critically low'
-              priority: HIGH
-              dependencies:
-                - name: 'ZFS: Dataset {#FILESETNAME}: Disk space is critically low (disaster level)'
-                  expression: '( last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},used]) / ( last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},available]) + last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},used]) ) ) > ({$ZFS_DISASTER_ALERT}/100)'
+                - tag: dataset
+                  value: '{#DATASET}'
+                - tag: pool
+                  value: '{#POOLNAME}'
+            - uuid: cc0e02c58b28443eb78eeacc81095966
+              name: 'Dataset [{#DATASET}]: Space: Used by snapshots'
+              type: DEPENDENT
+              key: 'zfs.dataset.usedbysnapshots["{#DATASET}"]'
+              units: B
+              description: 'Space that would be freed by destroying all snapshots of the dataset.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.datasets["{#DATASET}"].properties.usedbysnapshots.value'
+              master_item:
+                key: zfs.dataset.get
               tags:
-                - tag: scope
-                  value: capacity
-            - uuid: 8bfb157ac42845c0b340e28ae510833c
-              expression: '( last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},used]) / ( last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},available]) + last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},used]) ) ) > ({$ZFS_DISASTER_ALERT}/100)'
-              name: 'ZFS: Dataset {#FILESETNAME}: Disk space is critically low (disaster level)'
-              priority: DISASTER
-              tags:
-                - tag: scope
-                  value: capacity
-            - uuid: cc0b0756d2fe42779b62adf63e38681d
-              expression: '( last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},used]) / ( last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},available]) + last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},used]) ) ) > ({$ZFS_AVERAGE_ALERT}/100)'
-              name: 'ZFS: Dataset {#FILESETNAME}: Disk space usage is high'
-              event_name: 'ZFS: Dataset {#FILESETNAME}: Disk space usage is too high (over {$ZFS_AVERAGE_ALERT}%)'
-              priority: AVERAGE
-              dependencies:
-                - name: 'ZFS: Dataset {#FILESETNAME}: Disk space is critically low'
-                  expression: '( last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},used]) / ( last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},available]) + last(/ZFS on Linux/zfs.get.fsinfo[{#FILESETNAME},used]) ) ) > ({$ZFS_HIGH_ALERT}/100)'
-              tags:
-                - tag: scope
-                  value: capacity
+                - tag: component
+                  value: storage
+                - tag: dataset
+                  value: '{#DATASET}'
+                - tag: pool
+                  value: '{#POOLNAME}'
           graph_prototypes:
             - uuid: 5213684719404718b8956d6faf0e6b71
-              name: 'ZFS dataset {#FILESETNAME} usage'
-              yaxismax: '0'
-              show_work_period: 'NO'
-              show_triggers: 'NO'
-              type: PIE
+              name: 'Dataset [{#DATASET}]: Space usage'
               graph_items:
+                - drawtype: FILLED_REGION
+                  color: 1A7C11
+                  item:
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.dataset.used["{#DATASET}"]'
                 - sortorder: '1'
-                  color: 3333FF
+                  drawtype: FILLED_REGION
+                  color: F63100
                   item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.get.fsinfo[{#FILESETNAME},usedbydataset]'
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.dataset.usedbysnapshots["{#DATASET}"]'
                 - sortorder: '2'
-                  color: FF33FF
+                  drawtype: BOLD_LINE
+                  color: 2774A4
                   item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.get.fsinfo[{#FILESETNAME},usedbysnapshots]'
-                - sortorder: '3'
-                  color: FF3333
-                  item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.get.fsinfo[{#FILESETNAME},usedbychildren]'
-                - sortorder: '4'
-                  color: 33FF33
-                  item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.get.fsinfo[{#FILESETNAME},available]'
-                - sortorder: '5'
-                  color: '795548'
-                  item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.get.compressratio[{#FILESETNAME}]'
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.dataset.available["{#DATASET}"]'
+          master_item:
+            key: zfs.dataset.get
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var datasets = JSON.parse(value).datasets || {};
+                  return JSON.stringify(Object.keys(datasets).map(function (name) {
+                      return {'{#DATASET}': name, '{#DATASET.TYPE}': datasets[name].type, '{#POOLNAME}': datasets[name].pool};
+                  }));
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
         - uuid: 08039e570bd7417294d043f4f7bf960f
-          name: 'ZFS Pool discovery'
+          name: 'Pool discovery'
+          type: DEPENDENT
           key: zfs.pool.discovery
-          delay: 1h
-          lifetime: 3d
-          enabled_lifetime_type: DISABLE_NEVER
+          description: 'Discovers imported ZFS pools.'
           item_prototypes:
-            - uuid: 9f889e9529934fdfbf47a29de32468f0
-              name: 'ZFS pool {#POOLNAME}: Available space'
-              key: 'zfs.get.fsinfo[{#POOLNAME},available]'
-              delay: 5m
-              history: 30d
-              units: B
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: 1993c04b00bc428bbdf43c909967afd2
-              name: 'ZFS pool {#POOLNAME}: Space used'
-              key: 'zfs.get.fsinfo[{#POOLNAME},used]'
-              delay: 5m
-              history: 30d
-              units: B
-              tags:
-                - tag: component
-                  value: storage
             - uuid: 5ddb8ee62aa145a291d538e9707ae950
-              name: 'ZFS pool {#POOLNAME}: Allocated space (ALLOC)'
-              key: 'zfs.pool.alloc[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
+              name: 'Pool [{#POOLNAME}]: Space: Used'
+              type: DEPENDENT
+              key: 'zfs.pool.alloc["{#POOLNAME}"]'
               units: B
-              description: 'Physical bytes allocated on the pool (from zpool list -Hp -o alloc)'
+              description: 'Physically allocated space on the pool devices, including parity and metadata ("zpool list" ALLOC).'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].properties.allocated.value'
+              master_item:
+                key: zfs.pool.get
               tags:
                 - tag: component
                   value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
             - uuid: a78932f8da094e489825fe71c1905797
-              name: 'ZFS pool {#POOLNAME}: Capacity (CAP %)'
-              key: 'zfs.pool.cap[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
+              name: 'Pool [{#POOLNAME}]: Space: Used, in %'
+              type: DEPENDENT
+              key: 'zfs.pool.cap["{#POOLNAME}"]'
               value_type: FLOAT
               units: '%'
-              description: 'Physical capacity usage percent (from zpool list -Hp -o cap). Use this for SSD wear monitoring.'
+              description: |
+                Physically allocated share of the pool ("zpool list" CAP).
+                ZFS write performance degrades as a pool fills up, and SSD pools need free space for wear leveling.
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].properties.capacity.value'
+              master_item:
+                key: zfs.pool.get
               tags:
                 - tag: component
                   value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
               trigger_prototypes:
-                - uuid: da7a610460ea45df97e4251eb35b4c98
-                  expression: 'last(/ZFS on Linux/zfs.pool.cap[{#POOLNAME}]) > {$ZPOOL_CAP_DISASTER_ALERT}'
-                  name: 'ZFS: Zpool {#POOLNAME}: Physical capacity is at disaster level'
-                  event_name: 'ZFS: Zpool {#POOLNAME}: Physical CAP is {ITEM.VALUE}% (> {$ZPOOL_CAP_DISASTER_ALERT}%)'
-                  priority: DISASTER
+                - uuid: 3b6162dbde864c4a8695bca978fcf23c
+                  expression: 'min(/ZFS by Zabbix agent/zfs.pool.cap["{#POOLNAME}"],5m)>{$ZFS.POOL.PUSED.MAX.CRIT:"{#POOLNAME}"}'
+                  name: 'ZFS: Pool [{#POOLNAME}]: Space is critically low'
+                  event_name: 'ZFS: Pool [{#POOLNAME}]: Space is critically low (used > {$ZFS.POOL.PUSED.MAX.CRIT:"{#POOLNAME}"}%, total {{?last(//zfs.pool.size["{#POOLNAME}"])/1024/1024/1024}.fmtnum(1)}GB)'
+                  opdata: 'Space used: {{ITEM.LASTVALUE1}.fmtnum(1)}%'
+                  priority: AVERAGE
+                  description: 'The pool''s allocated space exceeds {$ZFS.POOL.PUSED.MAX.CRIT:"{#POOLNAME}"}%. Free space or extend the pool: ZFS slows down considerably when nearly full.'
                   tags:
                     - tag: scope
-                      value: capacity
-                - uuid: 3b6162dbde864c4a8695bca978fcf23c
-                  expression: 'last(/ZFS on Linux/zfs.pool.cap[{#POOLNAME}]) > {$ZPOOL_CAP_HIGH_ALERT}'
-                  name: 'ZFS: Zpool {#POOLNAME}: Physical capacity is critically high'
-                  event_name: 'ZFS: Zpool {#POOLNAME}: Physical CAP is {ITEM.VALUE}% (> {$ZPOOL_CAP_HIGH_ALERT}%)'
-                  priority: HIGH
-                  dependencies:
-                    - name: 'ZFS: Zpool {#POOLNAME}: Physical capacity is at disaster level'
-                      expression: 'last(/ZFS on Linux/zfs.pool.cap[{#POOLNAME}]) > {$ZPOOL_CAP_DISASTER_ALERT}'
-                  tags:
+                      value: availability
                     - tag: scope
                       value: capacity
                 - uuid: 98f700b5b5a4495aa7d9137f9ea570d2
-                  expression: 'last(/ZFS on Linux/zfs.pool.cap[{#POOLNAME}]) > {$ZPOOL_CAP_AVERAGE_ALERT}'
-                  name: 'ZFS: Zpool {#POOLNAME}: Physical capacity usage is high'
-                  event_name: 'ZFS: Zpool {#POOLNAME}: Physical CAP is {ITEM.VALUE}% (> {$ZPOOL_CAP_AVERAGE_ALERT}%)'
-                  priority: AVERAGE
+                  expression: 'min(/ZFS by Zabbix agent/zfs.pool.cap["{#POOLNAME}"],5m)>{$ZFS.POOL.PUSED.MAX.WARN:"{#POOLNAME}"}'
+                  name: 'ZFS: Pool [{#POOLNAME}]: Space is low'
+                  event_name: 'ZFS: Pool [{#POOLNAME}]: Space is low (used > {$ZFS.POOL.PUSED.MAX.WARN:"{#POOLNAME}"}%, total {{?last(//zfs.pool.size["{#POOLNAME}"])/1024/1024/1024}.fmtnum(1)}GB)'
+                  opdata: 'Space used: {{ITEM.LASTVALUE1}.fmtnum(1)}%'
+                  priority: WARNING
+                  description: 'The pool''s allocated space exceeds {$ZFS.POOL.PUSED.MAX.WARN:"{#POOLNAME}"}%.'
                   dependencies:
-                    - name: 'ZFS: Zpool {#POOLNAME}: Physical capacity is critically high'
-                      expression: 'last(/ZFS on Linux/zfs.pool.cap[{#POOLNAME}]) > {$ZPOOL_CAP_HIGH_ALERT}'
+                    - name: 'ZFS: Pool [{#POOLNAME}]: Space is critically low'
+                      expression: 'min(/ZFS by Zabbix agent/zfs.pool.cap["{#POOLNAME}"],5m)>{$ZFS.POOL.PUSED.MAX.CRIT:"{#POOLNAME}"}'
                   tags:
+                    - tag: scope
+                      value: availability
                     - tag: scope
                       value: capacity
-            - uuid: 472e21c79759476984cbf4ce9f12580a
-              name: 'ZFS pool {#POOLNAME}: Health status'
-              key: 'zfs.zpool.health[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
-              value_type: TEXT
+            - uuid: 31675ed2dc87457195ce8ddf07486e81
+              name: 'Pool [{#POOLNAME}]: Data errors'
+              type: DEPENDENT
+              key: 'zfs.pool.errors["{#POOLNAME}"]'
+              description: 'Number of permanent data errors (files or metadata ZFS could not repair), as listed by "zpool status -v".'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].error_count'
+              master_item:
+                key: zfs.pool.status.get
               tags:
                 - tag: component
                   value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+              trigger_prototypes:
+                - uuid: fb9bd61f1a604b099f2ce361c9646348
+                  expression: 'last(/ZFS by Zabbix agent/zfs.pool.errors["{#POOLNAME}"])>0'
+                  name: 'ZFS: Pool [{#POOLNAME}]: Data errors detected'
+                  opdata: 'Errors: {ITEM.LASTVALUE1}'
+                  priority: HIGH
+                  description: 'ZFS found data it could not repair. Run "zpool status -v {#POOLNAME}" to list the affected files, restore them from backup, then run "zpool scrub {#POOLNAME}". The problem resolves once the error list is empty.'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: a52cfd6c8b15412da0a7a8f22fb70ce3
+              name: 'Pool [{#POOLNAME}]: Fragmentation, in %'
+              type: DEPENDENT
+              key: 'zfs.pool.frag["{#POOLNAME}"]'
+              value_type: FLOAT
+              units: '%'
+              description: 'Fragmentation of the free space ("zpool list" FRAG).'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].properties.fragmentation.value'
+              master_item:
+                key: zfs.pool.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+            - uuid: cec5a369e96a461393e94b4346d5653b
+              name: 'Pool [{#POOLNAME}]: Space: Available'
+              type: DEPENDENT
+              key: 'zfs.pool.free["{#POOLNAME}"]'
+              units: B
+              description: 'Physically unallocated space on the pool devices ("zpool list" FREE).'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].properties.free.value'
+              master_item:
+                key: zfs.pool.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+            - uuid: 472e21c79759476984cbf4ce9f12580a
+              name: 'Pool [{#POOLNAME}]: Health'
+              type: DEPENDENT
+              key: 'zfs.pool.health["{#POOLNAME}"]'
+              description: 'Pool state as shown by "zpool status".'
+              valuemap:
+                name: 'ZFS state'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].state'
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var map = {ONLINE: 0, DEGRADED: 1, FAULTED: 2, OFFLINE: 3, UNAVAIL: 4, REMOVED: 5, SUSPENDED: 6, AVAIL: 7, INUSE: 8};
+                      return map.hasOwnProperty(value) ? map[value] : 10;
+              master_item:
+                key: zfs.pool.status.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
               trigger_prototypes:
                 - uuid: 4855fe0ed61b444daad73aa6090b46af
-                  expression: 'find(/ZFS on Linux/zfs.zpool.health[{#POOLNAME}],,"like","ONLINE")=0'
-                  name: 'ZFS: Zpool {#POOLNAME} is not ONLINE'
-                  event_name: 'ZFS: Zpool {#POOLNAME} is not ONLINE (status: {ITEM.VALUE})'
+                  expression: 'last(/ZFS by Zabbix agent/zfs.pool.health["{#POOLNAME}"])=1'
+                  name: 'ZFS: Pool [{#POOLNAME}]: Health is degraded'
+                  opdata: 'Health: {ITEM.LASTVALUE1}'
+                  priority: AVERAGE
+                  description: 'The pool lost redundancy: one or more devices failed or are offline, data is still available. Check "zpool status {#POOLNAME}" and the vdev triggers.'
+                  tags:
+                    - tag: scope
+                      value: availability
+                - uuid: 238a36e427ca426c93f67dfd3cec9d78
+                  expression: 'last(/ZFS by Zabbix agent/zfs.pool.health["{#POOLNAME}"])>1'
+                  name: 'ZFS: Pool [{#POOLNAME}]: Health is not online'
+                  opdata: 'Health: {ITEM.LASTVALUE1}'
                   priority: HIGH
+                  description: 'The pool is faulted, unavailable, suspended or offline: data may be inaccessible. Check "zpool status {#POOLNAME}".'
                   tags:
                     - tag: scope
                       value: availability
-            - uuid: 3207e6ffd0fa40c4a1d6e607e4e12375
-              name: 'ZFS pool {#POOLNAME}: Read throughput'
-              key: 'zfs.zpool.iostat.nread[{#POOLNAME}]'
-              history: 30d
-              value_type: FLOAT
-              units: Bps
+            - uuid: 3f164fd43b194bb083f9fb6e49de7d37
+              name: 'Pool [{#POOLNAME}]: Get I/O statistics'
+              key: 'zfs.pool.iostat["{#POOLNAME}"]'
+              history: '0'
+              value_type: TEXT
+              trends: '0'
+              description: 'One-second sample of "zpool iostat -Hpy": name, alloc, free, read ops, write ops, read bytes, write bytes.'
+              timeout: 5s
               tags:
                 - tag: component
-                  value: storage
-            - uuid: 78b418605f9b45b29bbd33b93a6b2e82
-              name: 'ZFS pool {#POOLNAME}: Write throughput'
-              key: 'zfs.zpool.iostat.nwritten[{#POOLNAME}]'
-              history: 30d
-              value_type: FLOAT
-              units: Bps
-              tags:
-                - tag: component
-                  value: storage
+                  value: raw
+                - tag: pool
+                  value: '{#POOLNAME}'
             - uuid: 6b35bf06bf4542318a7999ac4d7952f7
-              name: 'ZFS pool {#POOLNAME}: IOPS reads'
-              key: 'zfs.zpool.iostat.reads[{#POOLNAME}]'
-              history: 30d
+              name: 'Pool [{#POOLNAME}]: Disk read rate'
+              type: DEPENDENT
+              key: 'zfs.pool.read.rate["{#POOLNAME}"]'
               value_type: FLOAT
-              units: iops
+              units: '!r/s'
+              description: 'Read operations per second of the pool, sampled over one second.'
+              preprocessing:
+                - type: REGEX
+                  parameters:
+                    - '^\S+\t\d+\t\d+\t(\d+)\t(\d+)\t(\d+)\t(\d+)'
+                    - \1
+              master_item:
+                key: 'zfs.pool.iostat["{#POOLNAME}"]'
               tags:
                 - tag: component
                   value: storage
-            - uuid: b99d5ab922324536bc2e013ac1fca306
-              name: 'ZFS pool {#POOLNAME}: IOPS writes'
-              key: 'zfs.zpool.iostat.writes[{#POOLNAME}]'
-              history: 30d
+                - tag: pool
+                  value: '{#POOLNAME}'
+            - uuid: 3207e6ffd0fa40c4a1d6e607e4e12375
+              name: 'Pool [{#POOLNAME}]: Disk read throughput'
+              type: DEPENDENT
+              key: 'zfs.pool.read["{#POOLNAME}"]'
               value_type: FLOAT
-              units: iops
+              units: Bps
+              description: 'Bytes read per second from the pool, sampled over one second.'
+              preprocessing:
+                - type: REGEX
+                  parameters:
+                    - '^\S+\t\d+\t\d+\t(\d+)\t(\d+)\t(\d+)\t(\d+)'
+                    - \3
+              master_item:
+                key: 'zfs.pool.iostat["{#POOLNAME}"]'
               tags:
                 - tag: component
                   value: storage
-            - uuid: 7ee2142fe370462abf86a495e8491fdb
-              name: 'ZFS pool {#POOLNAME}: Last resilver errors'
-              key: 'zfs.zpool.resilver.errors[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
-              description: 'Errors repaired by last resilver'
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: 1b8247a471cc495b8452e10d8e0d7e8e
-              name: 'ZFS pool {#POOLNAME}: Last resilver duration'
-              key: 'zfs.zpool.resilver.length[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
-              units: seconds
-              description: 'Time taken by last resilver'
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: 08d2ce7444eb4506ae279be92a6df062
-              name: 'ZFS pool {#POOLNAME}: Last resilver repaired'
-              key: 'zfs.zpool.resilver.repaired[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
-              units: bytes
-              description: 'Number of bytes repaired by last resilver'
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: 34449511d2844c5aa7588c09606fb021
-              name: 'ZFS pool {#POOLNAME}: Resilver status'
-              key: 'zfs.zpool.resilver.status[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
-              description: |
-                Detect if the pool is currently resilvering itself.
-                An unexpected resilver is likely indicative of a problem, so in such an event it is advisable to check the pool.
-              valuemap:
-                name: 'ZFS zpool resilver status'
-              tags:
-                - tag: component
-                  value: storage
-              trigger_prototypes:
-                - uuid: f49d405f67934247a52d4c64ed31df8e
-                  expression: 'last(/ZFS on Linux/zfs.zpool.resilver.status[{#POOLNAME}])=0'
-                  name: 'ZFS: Zpool {#POOLNAME} is resilvering'
-                  priority: WARNING
-                  tags:
-                    - tag: scope
-                      value: availability
+                - tag: pool
+                  value: '{#POOLNAME}'
             - uuid: 14d091cede2740bdbcbe873dd91283a5
-              name: 'ZFS pool {#POOLNAME}: Last resilver timestamp'
-              key: 'zfs.zpool.resilver.timestamp[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
+              name: 'Pool [{#POOLNAME}]: Resilver: Last completed'
+              type: DEPENDENT
+              key: 'zfs.pool.resilver.last["{#POOLNAME}"]'
               units: unixtime
-              description: 'Unix timestamp of last resilver completion time'
+              description: 'Completion time of the last resilver. Only "zpool status" of the most recent scan is available, so the value is kept until the next resilver finishes.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].scan_stats'
+                  error_handler: DISCARD_VALUE
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      // '' is discarded by the next step (an error handler on a JavaScript step is ignored)
+                      var s = JSON.parse(value);
+                      return s.function === 'RESILVER' && s.state === 'FINISHED' ? String(s.end_time) : '';
+                - type: MATCHES_REGEX
+                  parameters:
+                    - '^\d+$'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: zfs.pool.status.get
               tags:
                 - tag: component
                   value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
               trigger_prototypes:
                 - uuid: 6da97bf5f5b74d509f9a15a085d6dbb6
-                  expression: 'change(/ZFS on Linux/zfs.zpool.resilver.timestamp[{#POOLNAME}])<>0'
+                  expression: 'last(/ZFS by Zabbix agent/zfs.pool.resilver.last["{#POOLNAME}"],#1)<>last(/ZFS by Zabbix agent/zfs.pool.resilver.last["{#POOLNAME}"],#2)'
                   recovery_mode: NONE
-                  name: 'ZFS: Zpool {#POOLNAME} has recently resilvered'
+                  name: 'ZFS: Pool [{#POOLNAME}]: Resilver has finished'
                   priority: WARNING
+                  description: 'A resilver (rebuild after a device was replaced, attached or came back) has finished. Check "zpool status {#POOLNAME}" for its result. Close the problem manually.'
                   manual_close: 'YES'
                   tags:
                     - tag: scope
                       value: notice
-            - uuid: 7b9042d912fd4cf1ae377f8b3ee56def
-              name: 'ZFS pool {#POOLNAME}: Last scrub errors'
-              key: 'zfs.zpool.scrub.errors[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
-              description: 'Errors repaired by last scrub'
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: bb85f43f94d744e0addb569ec406643b
-              name: 'ZFS pool {#POOLNAME}: Last scrub duration'
-              key: 'zfs.zpool.scrub.length[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
-              units: seconds
-              description: 'Time taken by last scrub'
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: 651e2794ca7646ff8aa27f7ea7c13886
-              name: 'ZFS pool {#POOLNAME}: Last scrub repaired'
-              key: 'zfs.zpool.scrub.repaired[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
-              units: bytes
-              description: 'Number of bytes repaired by last scrub'
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: 867075d6eb1743069be868007472192b
-              name: 'ZFS pool {#POOLNAME}: Scrub status'
-              key: 'zfs.zpool.scrub.status[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
-              description: |
-                Detect if the pool is currently scrubbing itself.
-                This is not a bad thing itself, but it slows down the entire pool and should be terminated when on production server during business hours if it causes a noticeable slowdown.
+            - uuid: e44c33c6d391448fb01e3dc9a0cca41c
+              name: 'Pool [{#POOLNAME}]: Scan in progress'
+              type: DEPENDENT
+              key: 'zfs.pool.scan["{#POOLNAME}"]'
+              description: 'Whether a scrub or resilver is currently running (a paused scrub counts as running).'
               valuemap:
-                name: 'ZFS zpool scrub status'
+                name: 'ZFS scan'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].scan_stats'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '{}'
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var s = JSON.parse(value);
+                      if (s.state !== 'SCANNING') {
+                          return 0;
+                      }
+                      return s.function === 'RESILVER' ? 2 : 1;
+              master_item:
+                key: zfs.pool.status.get
               tags:
                 - tag: component
                   value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
               trigger_prototypes:
-                - uuid: 792be07c555c4ae6a9819d69d332357b
-                  expression: 'max(/ZFS on Linux/zfs.zpool.scrub.status[{#POOLNAME}],12h)=0'
-                  name: 'ZFS: Zpool {#POOLNAME}: Scrubbing for more than 12h'
-                  priority: AVERAGE
-                  dependencies:
-                    - name: 'ZFS: Zpool {#POOLNAME}: Scrubbing for more than 24h'
-                      expression: 'max(/ZFS on Linux/zfs.zpool.scrub.status[{#POOLNAME}],24h)=0'
-                  tags:
-                    - tag: scope
-                      value: performance
-                - uuid: 04cac9633f164227b1f9b2fe26923609
-                  expression: 'max(/ZFS on Linux/zfs.zpool.scrub.status[{#POOLNAME}],24h)=0'
-                  name: 'ZFS: Zpool {#POOLNAME}: Scrubbing for more than 24h'
-                  priority: HIGH
-                  tags:
-                    - tag: scope
-                      value: performance
-            - uuid: 60eadfaa5aae4e7d8ba3b143875012ab
-              name: 'ZFS pool {#POOLNAME}: Last scrub timestamp'
-              key: 'zfs.zpool.scrub.timestamp[{#POOLNAME}]'
-              delay: 5m
-              history: 30d
-              units: unixtime
-              description: 'Unix timestamp of last scrub completion time'
-              tags:
-                - tag: component
-                  value: storage
-              trigger_prototypes:
-                - uuid: a6f1c40c7fc14f049d9447dcd2d2e365
-                  expression: 'now() - last(/ZFS on Linux/zfs.zpool.scrub.timestamp[{#POOLNAME}],#1) > {$ZPOOL_MAX_SCRUB_INTERVAL} * 1d'
-                  name: 'ZFS: Zpool {#POOLNAME}: No scrub in over {$ZPOOL_MAX_SCRUB_INTERVAL} days'
+                - uuid: f49d405f67934247a52d4c64ed31df8e
+                  expression: 'last(/ZFS by Zabbix agent/zfs.pool.scan["{#POOLNAME}"])=2'
+                  name: 'ZFS: Pool [{#POOLNAME}]: Resilver is in progress'
                   priority: WARNING
-                  tags:
-                    - tag: scope
-                      value: notice
-          trigger_prototypes:
-            - uuid: c9c22e6617af4ad09970d2988c4a7fe7
-              expression: '( last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},used]) / ( last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},available]) + last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},used]) ) ) > ({$ZPOOL_HIGH_ALERT}/100)'
-              name: 'ZFS: Zpool {#POOLNAME}: Disk space is critically low'
-              priority: HIGH
-              dependencies:
-                - name: 'ZFS: Zpool {#POOLNAME}: Disk space is critically low (disaster level)'
-                  expression: '( last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},used]) / ( last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},available]) + last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},used]) ) ) > ({$ZPOOL_DISASTER_ALERT}/100)'
-              tags:
-                - tag: scope
-                  value: capacity
-            - uuid: ab56a2a8eb3d4b4294707e2a8aa94e22
-              expression: '( last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},used]) / ( last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},available]) + last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},used]) ) ) > ({$ZPOOL_DISASTER_ALERT}/100)'
-              name: 'ZFS: Zpool {#POOLNAME}: Disk space is critically low (disaster level)'
-              priority: DISASTER
-              tags:
-                - tag: scope
-                  value: capacity
-            - uuid: 82fce07b30114c7e8645689317e2c1b4
-              expression: '( last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},used]) / ( last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},available]) + last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},used]) ) ) > ({$ZPOOL_AVERAGE_ALERT}/100)'
-              name: 'ZFS: Zpool {#POOLNAME}: Disk space usage is high'
-              event_name: 'ZFS: Zpool {#POOLNAME}: Disk space usage is too high (over {$ZPOOL_AVERAGE_ALERT}%)'
-              priority: AVERAGE
-              dependencies:
-                - name: 'ZFS: Zpool {#POOLNAME}: Disk space is critically low'
-                  expression: '( last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},used]) / ( last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},available]) + last(/ZFS on Linux/zfs.get.fsinfo[{#POOLNAME},used]) ) ) > ({$ZPOOL_HIGH_ALERT}/100)'
-              tags:
-                - tag: scope
-                  value: capacity
-          graph_prototypes:
-            - uuid: 926abae3e18144f0899711fdfd16e808
-              name: 'ZFS zpool {#POOLNAME} IOPS'
-              ymin_type_1: FIXED
-              graph_items:
-                - sortorder: '1'
-                  color: 5C6BC0
-                  item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.zpool.iostat.reads[{#POOLNAME}]'
-                - sortorder: '2'
-                  color: EF5350
-                  item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.zpool.iostat.writes[{#POOLNAME}]'
-            - uuid: 63ae2d7acd4d4d15b4c5e7a5a90a063a
-              name: 'ZFS zpool {#POOLNAME} space usage'
-              yaxismax: '0'
-              show_work_period: 'NO'
-              show_triggers: 'NO'
-              type: PIE
-              graph_items:
-                - sortorder: '1'
-                  color: 00EE00
-                  item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.get.fsinfo[{#POOLNAME},available]'
-                - sortorder: '2'
-                  color: EE0000
-                  item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.get.fsinfo[{#POOLNAME},used]'
-            - uuid: aa35d164bacd45c5983fd2856781da88
-              name: 'ZFS zpool {#POOLNAME} throughput'
-              ymin_type_1: FIXED
-              graph_items:
-                - sortorder: '1'
-                  color: 5C6BC0
-                  item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.zpool.iostat.nread[{#POOLNAME}]'
-                - sortorder: '2'
-                  drawtype: BOLD_LINE
-                  color: EF5350
-                  item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.zpool.iostat.nwritten[{#POOLNAME}]'
-        - uuid: 6c96e092f08f4b98af9a377782180689
-          name: 'ZFS vdev discovery'
-          key: zfs.vdev.discovery
-          delay: 1h
-          lifetime: 3d
-          enabled_lifetime_type: DISABLE_NEVER
-          item_prototypes:
-            - uuid: 9f63161726774a28905c87aac92cf1e9
-              name: 'ZFS vdev {#VDEV}: Checksum errors'
-              key: 'zfs.vdev.error_counter.cksum[{#VDEV}]'
-              delay: 5m
-              history: 30d
-              description: |
-                This device has experienced an unrecoverable error. Determine if the device needs to be replaced.
-                If yes, use 'zpool replace' to replace the device.
-                If not, clear the error with 'zpool clear'.
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: 48a02eb060fd4b73bdde08a2795c4717
-              name: 'ZFS vdev {#VDEV}: Read errors'
-              key: 'zfs.vdev.error_counter.read[{#VDEV}]'
-              delay: 5m
-              history: 30d
-              description: |
-                This device has experienced an unrecoverable error. Determine if the device needs to be replaced.
-                If yes, use 'zpool replace' to replace the device.
-                If not, clear the error with 'zpool clear'.
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: 15953ba38fde4b8c8681955a27d9204a
-              name: 'ZFS vdev {#VDEV}: Write errors'
-              key: 'zfs.vdev.error_counter.write[{#VDEV}]'
-              delay: 5m
-              history: 30d
-              description: |
-                This device has experienced an unrecoverable error. Determine if the device needs to be replaced.
-                If yes, use 'zpool replace' to replace the device.
-                If not, clear the error with 'zpool clear'.
-              tags:
-                - tag: component
-                  value: storage
-            - uuid: 3e64a59d2a154a89a3bc43483942302d
-              name: 'ZFS vdev {#VDEV}: Total errors'
-              type: CALCULATED
-              key: 'zfs.vdev.error_total[{#VDEV}]'
-              delay: 5m
-              history: 30d
-              params: 'last(//zfs.vdev.error_counter.cksum[{#VDEV}])+last(//zfs.vdev.error_counter.read[{#VDEV}])+last(//zfs.vdev.error_counter.write[{#VDEV}])'
-              description: |
-                This device has experienced an unrecoverable error. Determine if the device needs to be replaced.
-                If yes, use 'zpool replace' to replace the device.
-                If not, clear the error with 'zpool clear'.
-              tags:
-                - tag: component
-                  value: storage
-              trigger_prototypes:
-                - uuid: 44f7667c275d4a04891bc4f1d00e668b
-                  expression: 'last(/ZFS on Linux/zfs.vdev.error_total[{#VDEV}])>0'
-                  name: 'ZFS: vdev {#VDEV}: Errors detected'
-                  event_name: 'ZFS: vdev {#VDEV}: {ITEM.VALUE} errors detected'
-                  priority: HIGH
-                  description: |
-                    This device has experienced an unrecoverable error. Determine if the device needs to be replaced.
-                    If yes, use 'zpool replace' to replace the device.
-                    If not, clear the error with 'zpool clear'.
-                    You may also run a zpool scrub to check if some other undetected errors are present on this vdev.
+                  description: 'The pool is rebuilding redundancy. An unexpected resilver usually means a device dropped out and came back: check "zpool status {#POOLNAME}" and the disk''s SMART data.'
                   tags:
                     - tag: scope
                       value: availability
+            - uuid: 7b9042d912fd4cf1ae377f8b3ee56def
+              name: 'Pool [{#POOLNAME}]: Scrub: Errors of last run'
+              type: DEPENDENT
+              key: 'zfs.pool.scrub.errors["{#POOLNAME}"]'
+              description: 'Errors found by the last completed scrub. Kept until the next scrub finishes.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].scan_stats'
+                  error_handler: DISCARD_VALUE
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      // '' is discarded by the next step (an error handler on a JavaScript step is ignored)
+                      var s = JSON.parse(value);
+                      return s.function === 'SCRUB' && s.state === 'FINISHED' ? String(s.errors) : '';
+                - type: MATCHES_REGEX
+                  parameters:
+                    - '^\d+$'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: zfs.pool.status.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+            - uuid: 60eadfaa5aae4e7d8ba3b143875012ab
+              name: 'Pool [{#POOLNAME}]: Scrub: Last completed'
+              type: DEPENDENT
+              key: 'zfs.pool.scrub.last["{#POOLNAME}"]'
+              units: unixtime
+              description: 'Completion time of the last scrub. Kept while a resilver or a newer scrub runs.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].scan_stats'
+                  error_handler: DISCARD_VALUE
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      // '' is discarded by the next step (an error handler on a JavaScript step is ignored)
+                      var s = JSON.parse(value);
+                      return s.function === 'SCRUB' && s.state === 'FINISHED' ? String(s.end_time) : '';
+                - type: MATCHES_REGEX
+                  parameters:
+                    - '^\d+$'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: zfs.pool.status.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+              trigger_prototypes:
+                - uuid: a6f1c40c7fc14f049d9447dcd2d2e365
+                  expression: 'now()-last(/ZFS by Zabbix agent/zfs.pool.scrub.last["{#POOLNAME}"])>{$ZFS.SCRUB.DAYS.MAX:"{#POOLNAME}"}*1d'
+                  name: 'ZFS: Pool [{#POOLNAME}]: No scrub for more than {$ZFS.SCRUB.DAYS.MAX:"{#POOLNAME}"} days'
+                  opdata: 'Last scrub: {ITEM.LASTVALUE1}'
+                  priority: WARNING
+                  description: 'Regular scrubs find silent data corruption while redundancy can still repair it. Check the scrub timer/cron job (on Debian/PVE: zfsutils-linux runs one monthly) or run "zpool scrub {#POOLNAME}".'
+                  tags:
+                    - tag: scope
+                      value: notice
+            - uuid: 09391965f7e84f53a48aa74c4b1943a2
+              name: 'Pool [{#POOLNAME}]: Space: Total'
+              type: DEPENDENT
+              key: 'zfs.pool.size["{#POOLNAME}"]'
+              units: B
+              description: 'Raw size of all pool devices, including space used for parity ("zpool list" SIZE).'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].properties.size.value'
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1h
+              master_item:
+                key: zfs.pool.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+            - uuid: b99d5ab922324536bc2e013ac1fca306
+              name: 'Pool [{#POOLNAME}]: Disk write rate'
+              type: DEPENDENT
+              key: 'zfs.pool.write.rate["{#POOLNAME}"]'
+              value_type: FLOAT
+              units: '!w/s'
+              description: 'Write operations per second of the pool, sampled over one second.'
+              preprocessing:
+                - type: REGEX
+                  parameters:
+                    - '^\S+\t\d+\t\d+\t(\d+)\t(\d+)\t(\d+)\t(\d+)'
+                    - \2
+              master_item:
+                key: 'zfs.pool.iostat["{#POOLNAME}"]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+            - uuid: 78b418605f9b45b29bbd33b93a6b2e82
+              name: 'Pool [{#POOLNAME}]: Disk write throughput'
+              type: DEPENDENT
+              key: 'zfs.pool.write["{#POOLNAME}"]'
+              value_type: FLOAT
+              units: Bps
+              description: 'Bytes written per second to the pool, sampled over one second.'
+              preprocessing:
+                - type: REGEX
+                  parameters:
+                    - '^\S+\t\d+\t\d+\t(\d+)\t(\d+)\t(\d+)\t(\d+)'
+                    - \4
+              master_item:
+                key: 'zfs.pool.iostat["{#POOLNAME}"]'
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+          trigger_prototypes:
+            - uuid: 12b2937059c94052afb50b7b1510e720
+              expression: 'last(/ZFS by Zabbix agent/zfs.pool.scrub.last["{#POOLNAME}"],#1)<>last(/ZFS by Zabbix agent/zfs.pool.scrub.last["{#POOLNAME}"],#2) and last(/ZFS by Zabbix agent/zfs.pool.scrub.errors["{#POOLNAME}"])>0'
+              recovery_mode: NONE
+              name: 'ZFS: Pool [{#POOLNAME}]: Scrub has found errors'
+              opdata: 'Errors: {ITEM.LASTVALUE2}'
+              priority: HIGH
+              description: 'The last scrub found errors. Check "zpool status -v {#POOLNAME}" and the vdev error counters. Close the problem manually; it fires again only for a later scrub with errors.'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
           graph_prototypes:
-            - uuid: ab78dba991ba4311a04740fc69b30381
-              name: 'ZFS vdev {#VDEV} errors'
-              ymin_type_1: FIXED
+            - uuid: 926abae3e18144f0899711fdfd16e808
+              name: 'Pool [{#POOLNAME}]: Disk read/write rates'
               graph_items:
-                - color: CC00CC
+                - color: 1A7C11
                   item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.vdev.error_counter.cksum[{#VDEV}]'
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.pool.read.rate["{#POOLNAME}"]'
+                - sortorder: '1'
+                  color: 2774A4
+                  item:
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.pool.write.rate["{#POOLNAME}"]'
+            - uuid: aa35d164bacd45c5983fd2856781da88
+              name: 'Pool [{#POOLNAME}]: Disk throughput'
+              graph_items:
+                - color: 1A7C11
+                  item:
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.pool.read["{#POOLNAME}"]'
+                - sortorder: '1'
+                  color: 2774A4
+                  item:
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.pool.write["{#POOLNAME}"]'
+            - uuid: 63ae2d7acd4d4d15b4c5e7a5a90a063a
+              name: 'Pool [{#POOLNAME}]: Space usage, in %'
+              ymin_type_1: FIXED
+              ymax_type_1: FIXED
+              graph_items:
+                - drawtype: FILLED_REGION
+                  color: F63100
+                  item:
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.pool.cap["{#POOLNAME}"]'
+                - sortorder: '1'
+                  color: 2774A4
+                  item:
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.pool.frag["{#POOLNAME}"]'
+          master_item:
+            key: zfs.pool.get
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var pools = JSON.parse(value).pools || {};
+                  return JSON.stringify(Object.keys(pools).map(function (name) {
+                      return {'{#POOLNAME}': name};
+                  }));
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+        - uuid: 9d8d74f29a7247528c7ae38f34b075d7
+          name: 'SLOG discovery'
+          type: DEPENDENT
+          key: zfs.slog.discovery
+          description: 'Creates the SLOG items while at least one pool has a separate log device.'
+          item_prototypes:
+            - uuid: 365757c4dbf24bb49df5d307d22b4f55
+              name: 'SLOG: Log blocks per second'
+              type: DEPENDENT
+              key: 'zfs.slog.rate[count,{#SLOG}]'
+              value_type: FLOAT
+              description: 'Intent log blocks written to log devices.'
+              preprocessing:
+                - type: REGEX
+                  parameters:
+                    - '\nzil_itx_metaslab_slog_count\s+\d+\s+(\d+)'
+                    - \1
+                - type: CHANGE_PER_SECOND
+              master_item:
+                key: 'vfs.file.contents[/proc/spl/kstat/zfs/zil]'
+              tags:
+                - tag: component
+                  value: storage
+            - uuid: c0520db461e245519de531fdd2ea1dd4
+              name: 'SLOG: Log writes'
+              type: DEPENDENT
+              key: 'zfs.slog.rate[bytes,{#SLOG}]'
+              value_type: FLOAT
+              units: Bps
+              description: 'Log data written to log devices. Compare with "ZIL: Log writes to main pool": sync writes that bypass the SLOG show up there.'
+              preprocessing:
+                - type: REGEX
+                  parameters:
+                    - '\nzil_itx_metaslab_slog_bytes\s+\d+\s+(\d+)'
+                    - \1
+                - type: CHANGE_PER_SECOND
+              master_item:
+                key: 'vfs.file.contents[/proc/spl/kstat/zfs/zil]'
+              tags:
+                - tag: component
+                  value: storage
+          graph_prototypes:
+            - uuid: 9a323e9bfc714e0fb72e15a8d8db68d8
+              name: 'SLOG: Log writes'
+              graph_items:
+                - drawtype: GRADIENT_LINE
+                  color: 1A7C11
+                  item:
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.slog.rate[bytes,{#SLOG}]'
                 - sortorder: '1'
                   color: F63100
                   item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.vdev.error_counter.read[{#VDEV}]'
-                - sortorder: '2'
-                  color: BBBB00
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.zil.rate[zil_itx_metaslab_normal_bytes]'
+          master_item:
+            key: zfs.pool.status.get
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  // one row while any pool has a log vdev (class "log"); ZIL kstats are host-wide
+                  var pools = JSON.parse(value).pools || {}, found = false;
+                  Object.keys(pools).forEach(function (p) {
+                      var v = pools[p].vdevs || {};
+                      Object.keys(v).forEach(function (n) {
+                          if (v[n].class === 'log') {
+                              found = true;
+                          }
+                      });
+                  });
+                  return JSON.stringify(found ? [{'{#SLOG}': 'SLOG'}] : []);
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+        - uuid: 6c96e092f08f4b98af9a377782180689
+          name: 'Vdev discovery'
+          type: DEPENDENT
+          key: zfs.vdev.discovery
+          description: 'Discovers the leaf devices (disks and files) of all pools, including log, cache, special and spare devices.'
+          item_prototypes:
+            - uuid: 9f63161726774a28905c87aac92cf1e9
+              name: 'Vdev [{#VDEV}]: Errors: Checksum'
+              type: DEPENDENT
+              key: 'zfs.vdev.errors.cksum["{#VDEV}"]'
+              description: 'Checksum errors since the pool was imported or "zpool clear" was run.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].vdevs["{#VDEV}"].checksum_errors'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+              master_item:
+                key: zfs.pool.status.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+                - tag: vdev
+                  value: '{#VDEV}'
+            - uuid: 48a02eb060fd4b73bdde08a2795c4717
+              name: 'Vdev [{#VDEV}]: Errors: Read'
+              type: DEPENDENT
+              key: 'zfs.vdev.errors.read["{#VDEV}"]'
+              description: 'I/O errors on read since the pool was imported or "zpool clear" was run.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].vdevs["{#VDEV}"].read_errors'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+              master_item:
+                key: zfs.pool.status.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+                - tag: vdev
+                  value: '{#VDEV}'
+            - uuid: 15953ba38fde4b8c8681955a27d9204a
+              name: 'Vdev [{#VDEV}]: Errors: Write'
+              type: DEPENDENT
+              key: 'zfs.vdev.errors.write["{#VDEV}"]'
+              description: 'I/O errors on write since the pool was imported or "zpool clear" was run.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].vdevs["{#VDEV}"].write_errors'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+              master_item:
+                key: zfs.pool.status.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+                - tag: vdev
+                  value: '{#VDEV}'
+            - uuid: 830704f0d9fd499289c65373d349901b
+              name: 'Vdev [{#VDEV}]: State'
+              type: DEPENDENT
+              key: 'zfs.vdev.state["{#VDEV}"]'
+              description: 'Device state as shown by "zpool status". Spares report AVAIL or INUSE.'
+              valuemap:
+                name: 'ZFS state'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.pools["{#POOLNAME}"].vdevs["{#VDEV}"].state'
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var map = {ONLINE: 0, DEGRADED: 1, FAULTED: 2, OFFLINE: 3, UNAVAIL: 4, REMOVED: 5, SUSPENDED: 6, AVAIL: 7, INUSE: 8};
+                      return map.hasOwnProperty(value) ? map[value] : 10;
+              master_item:
+                key: zfs.pool.status.get
+              tags:
+                - tag: component
+                  value: storage
+                - tag: pool
+                  value: '{#POOLNAME}'
+                - tag: vdev
+                  value: '{#VDEV}'
+              trigger_prototypes:
+                - uuid: eba2f884584a47caac23b5dba829825c
+                  expression: 'last(/ZFS by Zabbix agent/zfs.vdev.state["{#VDEV}"])<>0 and last(/ZFS by Zabbix agent/zfs.vdev.state["{#VDEV}"])<>7 and last(/ZFS by Zabbix agent/zfs.vdev.state["{#VDEV}"])<>8'
+                  name: 'ZFS: Vdev [{#VDEV}]: State is not online'
+                  opdata: 'State: {ITEM.LASTVALUE1}'
+                  priority: AVERAGE
+                  description: 'The device in pool {#POOLNAME} is not online (spares: not available). Check "zpool status {#POOLNAME}"; replace a failed device with "zpool replace".'
+                  tags:
+                    - tag: scope
+                      value: availability
+          trigger_prototypes:
+            - uuid: 44f7667c275d4a04891bc4f1d00e668b
+              expression: |
+                last(/ZFS by Zabbix agent/zfs.vdev.errors.read["{#VDEV}"])>last(/ZFS by Zabbix agent/zfs.vdev.errors.read["{#VDEV}"],#2)
+                or last(/ZFS by Zabbix agent/zfs.vdev.errors.write["{#VDEV}"])>last(/ZFS by Zabbix agent/zfs.vdev.errors.write["{#VDEV}"],#2)
+                or last(/ZFS by Zabbix agent/zfs.vdev.errors.cksum["{#VDEV}"])>last(/ZFS by Zabbix agent/zfs.vdev.errors.cksum["{#VDEV}"],#2)
+              recovery_mode: NONE
+              name: 'ZFS: Vdev [{#VDEV}]: Errors have increased'
+              opdata: 'Read: {ITEM.LASTVALUE1}, write: {ITEM.LASTVALUE2}, checksum: {ITEM.LASTVALUE3}'
+              priority: HIGH
+              description: |
+                The device in pool {#POOLNAME} reported new read, write or checksum errors.
+                Check "zpool status {#POOLNAME}" and the disk's SMART data. If the device needs replacing, use "zpool replace"; if not (e.g. a cable issue that is fixed), reset the counters with "zpool clear {#POOLNAME}" and run a scrub.
+                Close the problem manually; it fires again only when the counters increase further.
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
+          graph_prototypes:
+            - uuid: ab78dba991ba4311a04740fc69b30381
+              name: 'Vdev [{#VDEV}]: Errors'
+              graph_items:
+                - color: F63100
                   item:
-                    host: 'ZFS on Linux'
-                    key: 'zfs.vdev.error_counter.write[{#VDEV}]'
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.vdev.errors.read["{#VDEV}"]'
+                - sortorder: '1'
+                  color: 2774A4
+                  item:
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.vdev.errors.write["{#VDEV}"]'
+                - sortorder: '2'
+                  color: A54F10
+                  item:
+                    host: 'ZFS by Zabbix agent'
+                    key: 'zfs.vdev.errors.cksum["{#VDEV}"]'
+          master_item:
+            key: zfs.pool.status.get
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  // --json-flat-vdevs lists every vdev of a pool under pools.<pool>.vdevs; keep the leaves
+                  var pools = JSON.parse(value).pools || {}, out = [], seen = {};
+                  Object.keys(pools).forEach(function (p) {
+                      var v = pools[p].vdevs || {};
+                      Object.keys(v).forEach(function (n) {
+                          // a shared hot spare appears in several pools: discover it once
+                          if ((v[n].vdev_type === 'disk' || v[n].vdev_type === 'file') && !seen[n]) {
+                              seen[n] = true;
+                              out.push({'{#POOLNAME}': p, '{#VDEV}': n, '{#VDEV.CLASS}': v[n].class});
+                          }
+                      });
+                  });
+                  return JSON.stringify(out);
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1h
+      tags:
+        - tag: class
+          value: os
+        - tag: target
+          value: zfs
       macros:
-        - macro: '{$ZFS_ARC_META_ALERT}'
+        - macro: '{$ZFS.ARC.DNODE.PUSED.MAX.WARN}'
           value: '90'
-        - macro: '{$ZFS_AVERAGE_ALERT}'
-          value: '90'
-        - macro: '{$ZFS_DISASTER_ALERT}'
-          value: '99'
-        - macro: '{$ZFS_FSNAME_MATCHES}'
-          value: /
-          description: 'Use this to determine the datasets to autodiscover defaults to all datasets with a ''/'' in the name'
-        - macro: '{$ZFS_FSNAME_NOTMATCHES}'
+          description: 'Warning threshold for ARC dnode size, in % of its limit.'
+        - macro: '{$ZFS.DATASET.NAME.MATCHES}'
+          value: .+
+          description: 'Used for dataset discovery. Can be overridden on the host or linked template level.'
+        - macro: '{$ZFS.DATASET.NAME.NOT_MATCHES}'
           value: '([a-z-0-9]{64}$|[a-z-0-9]{64}-init$)'
-          description: 'Use this to determine the datasets to not autodiscover. Ignore docker created datasets by default'
-        - macro: '{$ZFS_HIGH_ALERT}'
-          value: '95'
-        - macro: '{$ZPOOL_AVERAGE_ALERT}'
-          value: '85'
-        - macro: '{$ZPOOL_CAP_AVERAGE_ALERT}'
-          value: '70'
-          description: 'Physical pool CAP% warning threshold (SSD wear leveling concern)'
-        - macro: '{$ZPOOL_CAP_DISASTER_ALERT}'
+          description: 'Used for dataset discovery. The default skips datasets created by the Docker ZFS storage driver.'
+        - macro: '{$ZFS.POOL.PUSED.MAX.CRIT}'
           value: '90'
-          description: 'Physical pool CAP% disaster threshold (SSD wear leveling critical)'
-        - macro: '{$ZPOOL_CAP_HIGH_ALERT}'
+          description: 'Critical threshold of pool space usage, in %. Can be used with the pool name as context.'
+        - macro: '{$ZFS.POOL.PUSED.MAX.WARN}'
           value: '80'
-          description: 'Physical pool CAP% high threshold (SSD wear leveling high)'
-        - macro: '{$ZPOOL_DISASTER_ALERT}'
-          value: '99'
-        - macro: '{$ZPOOL_HIGH_ALERT}'
-          value: '90'
-        - macro: '{$ZPOOL_MAX_SCRUB_INTERVAL}'
+          description: 'Warning threshold of pool space usage, in %. Can be used with the pool name as context.'
+        - macro: '{$ZFS.SCRUB.DAYS.MAX}'
           value: '40'
-          description: 'Maximum number of days between scrubs'
+          description: 'Maximum number of days since the last completed scrub. Can be used with the pool name as context.'
       dashboards:
         - uuid: 180e8c0dc05946e4b8552e3a01df347f
-          name: 'ZFS ARC'
-          auto_start: 'YES'
+          name: ZFS
           pages:
-            - widgets:
+            - name: ARC
+              widgets:
                 - type: graph
-                  width: '72'
-                  height: '5'
-                  fields:
-                    - type: GRAPH
-                      name: graphid.0
-                      value:
-                        host: 'ZFS on Linux'
-                        name: 'ZFS ARC memory usage'
-                    - type: STRING
-                      name: reference
-                      value: AAAAA
-                - type: graph
-                  'y': '5'
                   width: '36'
                   height: '5'
                   fields:
                     - type: GRAPH
                       name: graphid.0
                       value:
-                        host: 'ZFS on Linux'
-                        name: 'ZFS ARC cache hit ratio'
+                        host: 'ZFS by Zabbix agent'
+                        name: 'ZFS: ARC size'
+                    - type: STRING
+                      name: reference
+                      value: AAAAA
+                - type: graph
+                  x: '36'
+                  width: '36'
+                  height: '5'
+                  fields:
+                    - type: GRAPH
+                      name: graphid.0
+                      value:
+                        host: 'ZFS by Zabbix agent'
+                        name: 'ZFS: ARC hit ratio'
                     - type: STRING
                       name: reference
                       value: AAAAB
+                - type: graph
+                  'y': '5'
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: GRAPH
+                      name: graphid.0
+                      value:
+                        host: 'ZFS by Zabbix agent'
+                        name: 'ZFS: ARC breakdown'
+                    - type: STRING
+                      name: reference
+                      value: AAAAC
                 - type: graph
                   'y': '10'
                   width: '72'
@@ -1010,79 +1410,58 @@ zabbix_export:
                     - type: GRAPH
                       name: graphid.0
                       value:
-                        host: 'ZFS on Linux'
-                        name: 'ZFS ARC breakdown'
-                    - type: STRING
-                      name: reference
-                      value: AAAAC
-                - type: graph
-                  'y': '15'
-                  width: '72'
-                  height: '5'
-                  fields:
-                    - type: GRAPH
-                      name: graphid.0
-                      value:
-                        host: 'ZFS on Linux'
-                        name: 'ZFS ARC arc_meta_used breakdown'
+                        host: 'ZFS by Zabbix agent'
+                        name: 'ZFS: ZIL activity'
                     - type: STRING
                       name: reference
                       value: AAAAD
-                - type: graph
-                  name: ZIL
-                  'y': '20'
-                  width: '72'
-                  height: '7'
-                  fields:
-                    - type: GRAPH
-                      name: graphid.0
-                      value:
-                        host: 'ZFS on Linux'
-                        name: ZIL
-                    - type: STRING
-                      name: reference
-                      value: NIYUO
-                - type: graph
-                  name: 'ZFS ARC L2 Cache Hit Ratio'
-                  x: '36'
-                  'y': '5'
-                  width: '36'
-                  height: '5'
-                  fields:
-                    - type: GRAPH
-                      name: graphid.0
-                      value:
-                        host: 'ZFS on Linux'
-                        name: 'ZFS ARC L2 cache hit ratio'
-                    - type: STRING
-                      name: reference
-                      value: WGNUB
-        - uuid: a03da29917fb4a05bdbdaa0e9401f364
-          name: 'ZFS datasets'
-          auto_start: 'YES'
-          pages:
-            - widgets:
                 - type: graphprototype
-                  name: 'ZFS dataset {#FILESETNAME}'
-                  width: '72'
+                  'y': '15'
+                  width: '36'
                   height: '5'
                   fields:
                     - type: INTEGER
                       name: columns
-                      value: '3'
+                      value: '1'
                     - type: GRAPH_PROTOTYPE
-                      name: graphid.0
+                      name: graphid
                       value:
-                        host: 'ZFS on Linux'
-                        name: 'ZFS dataset {#FILESETNAME} usage'
+                        host: 'ZFS by Zabbix agent'
+                        name: 'L2ARC: Hit ratio'
                     - type: STRING
                       name: reference
-                      value: RCXZT
-        - uuid: 442dda5c36c04fc78c3a73eacf26bc7f
-          name: 'ZFS zpools'
-          auto_start: 'YES'
-          pages:
-            - widgets:
+                      value: AAAAE
+                    - type: INTEGER
+                      name: rows
+                      value: '1'
+                    - type: INTEGER
+                      name: source_type
+                      value: '2'
+                - type: graphprototype
+                  x: '36'
+                  'y': '15'
+                  width: '36'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '1'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid
+                      value:
+                        host: 'ZFS by Zabbix agent'
+                        name: 'SLOG: Log writes'
+                    - type: STRING
+                      name: reference
+                      value: AAAAF
+                    - type: INTEGER
+                      name: rows
+                      value: '1'
+                    - type: INTEGER
+                      name: source_type
+                      value: '2'
+            - name: Pools
+              widgets:
                 - type: graphprototype
                   width: '24'
                   height: '5'
@@ -1093,11 +1472,11 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid
                       value:
-                        host: 'ZFS on Linux'
-                        name: 'ZFS zpool {#POOLNAME} IOPS'
+                        host: 'ZFS by Zabbix agent'
+                        name: 'Pool [{#POOLNAME}]: Space usage, in %'
                     - type: STRING
                       name: reference
-                      value: AAAAA
+                      value: AAAAG
                     - type: INTEGER
                       name: rows
                       value: '1'
@@ -1115,11 +1494,11 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid
                       value:
-                        host: 'ZFS on Linux'
-                        name: 'ZFS zpool {#POOLNAME} throughput'
+                        host: 'ZFS by Zabbix agent'
+                        name: 'Pool [{#POOLNAME}]: Disk read/write rates'
                     - type: STRING
                       name: reference
-                      value: AAAAB
+                      value: AAAAH
                     - type: INTEGER
                       name: rows
                       value: '1'
@@ -1137,225 +1516,196 @@ zabbix_export:
                     - type: GRAPH_PROTOTYPE
                       name: graphid
                       value:
-                        host: 'ZFS on Linux'
-                        name: 'ZFS zpool {#POOLNAME} space usage'
+                        host: 'ZFS by Zabbix agent'
+                        name: 'Pool [{#POOLNAME}]: Disk throughput'
                     - type: STRING
                       name: reference
-                      value: AAAAC
+                      value: AAAAI
                     - type: INTEGER
                       name: rows
                       value: '1'
                     - type: INTEGER
                       name: source_type
                       value: '2'
+                - type: graphprototype
+                  'y': '5'
+                  width: '72'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '4'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid
+                      value:
+                        host: 'ZFS by Zabbix agent'
+                        name: 'Vdev [{#VDEV}]: Errors'
+                    - type: STRING
+                      name: reference
+                      value: AAAAJ
+                    - type: INTEGER
+                      name: rows
+                      value: '1'
+                    - type: INTEGER
+                      name: source_type
+                      value: '2'
+            - name: Datasets
+              widgets:
+                - type: graphprototype
+                  width: '72'
+                  height: '10'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '3'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid
+                      value:
+                        host: 'ZFS by Zabbix agent'
+                        name: 'Dataset [{#DATASET}]: Space usage'
+                    - type: STRING
+                      name: reference
+                      value: AAAAK
+                    - type: INTEGER
+                      name: rows
+                      value: '2'
+                    - type: INTEGER
+                      name: source_type
+                      value: '2'
       valuemaps:
-        - uuid: a624c773a53b428d94a033d838287508
-          name: 'ZFS zpool resilver status'
-          mappings:
-            - value: '0'
-              newvalue: 'Resilver in progress'
-            - value: '1'
-              newvalue: 'No resilver in progress'
         - uuid: d1d7b0898d06481dbcec8b02d915fb1c
-          name: 'ZFS zpool scrub status'
+          name: 'ZFS scan'
           mappings:
             - value: '0'
-              newvalue: 'Scrub in progress'
+              newvalue: 'Not running'
             - value: '1'
-              newvalue: 'No scrub in progress'
+              newvalue: 'Scrub in progress'
+            - value: '2'
+              newvalue: 'Resilver in progress'
+        - uuid: a624c773a53b428d94a033d838287508
+          name: 'ZFS state'
+          mappings:
+            - value: '0'
+              newvalue: ONLINE
+            - value: '1'
+              newvalue: DEGRADED
+            - value: '2'
+              newvalue: FAULTED
+            - value: '3'
+              newvalue: OFFLINE
+            - value: '4'
+              newvalue: UNAVAIL
+            - value: '5'
+              newvalue: REMOVED
+            - value: '6'
+              newvalue: SUSPENDED
+            - value: '7'
+              newvalue: AVAIL
+            - value: '8'
+              newvalue: INUSE
+            - value: '10'
+              newvalue: UNKNOWN
   triggers:
     - uuid: 1daac44b853b4b6da767c9c3af96b774
-      expression: 'last(/ZFS on Linux/zfs.arcstats[dnode_size])>(last(/ZFS on Linux/zfs.arcstats[arc_dnode_limit])*0.9)'
-      name: 'ZFS: ARC dnode size is too high'
-      event_name: 'ZFS: ARC dnode size is too high (>90% of dnode max)'
+      expression: 'min(/ZFS by Zabbix agent/zfs.arcstats[dnode_size],5m)>last(/ZFS by Zabbix agent/zfs.arcstats[arc_dnode_limit])*{$ZFS.ARC.DNODE.PUSED.MAX.WARN}/100'
+      name: 'ZFS: ARC dnode size is high'
+      event_name: 'ZFS: ARC dnode size is high (> {$ZFS.ARC.DNODE.PUSED.MAX.WARN}% of limit for 5m)'
+      opdata: 'Dnode size: {ITEM.LASTVALUE1}, limit: {ITEM.LASTVALUE2}'
       priority: WARNING
-      tags:
-        - tag: scope
-          value: performance
-    - uuid: 69c18b7ceb3d4da2bda0e05f9a12453f
-      expression: 'last(/ZFS on Linux/zfs.arcstats[arc_meta_used])>(last(/ZFS on Linux/zfs.arcstats[arc_meta_limit])*0.01*{$ZFS_ARC_META_ALERT})'
-      name: 'ZFS: ARC meta size is too high'
-      event_name: 'ZFS: ARC meta size is too high (>{$ZFS_ARC_META_ALERT}% of max)'
-      priority: WARNING
+      description: 'Dnodes (file metadata) fill their ARC share; metadata-heavy workloads (many small files) slow down. Consider raising zfs_arc_dnode_limit_percent or the ARC size.'
       tags:
         - tag: scope
           value: performance
   graphs:
-    - uuid: 1510111dc5414e6d80a5230ce6a81f1d
-      name: 'ZFS ARC arc_meta_used breakdown'
-      type: STACKED
-      ymin_type_1: FIXED
-      graph_items:
-        - color: 3333FF
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[metadata_size]'
-        - sortorder: '1'
-          color: 00EE00
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[dnode_size]'
-        - sortorder: '2'
-          color: EE0000
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[hdr_size]'
-        - sortorder: '3'
-          color: EEEE00
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[dbuf_size]'
-        - sortorder: '4'
-          color: EE00EE
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[bonus_size]'
     - uuid: 203eeeaadc9444ccbbc31cf043e836cb
-      name: 'ZFS ARC breakdown'
-      type: STACKED
-      ymin_type_1: FIXED
-      graph_items:
-        - color: 3333FF
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[data_size]'
-        - sortorder: '1'
-          color: 00AA00
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[metadata_size]'
-        - sortorder: '2'
-          color: EE0000
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[dnode_size]'
-        - sortorder: '3'
-          color: CCCC00
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[hdr_size]'
-        - sortorder: '4'
-          color: A54F10
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[dbuf_size]'
-        - sortorder: '5'
-          color: '888888'
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[bonus_size]'
-    - uuid: 4c493303be4a45a7a96d3ef7246843c0
-      name: 'ZFS ARC cache hit ratio'
-      ymin_type_1: FIXED
-      ymax_type_1: FIXED
-      graph_items:
-        - color: 00CC00
-          item:
-            host: 'ZFS on Linux'
-            key: zfs.arcstats_hit_ratio
-    - uuid: d18b6efd7cce4a02a1dea48a447070f8
-      name: 'ZFS ARC L2 cache hit ratio'
-      ymin_type_1: FIXED
-      ymax_type_1: FIXED
-      graph_items:
-        - color: 00CC00
-          item:
-            host: 'ZFS on Linux'
-            key: zfs.arcstats_l2_hit_ratio
-    - uuid: b2fce9515a7d4218a5e9015f212c2a60
-      name: 'ZFS ARC memory usage'
-      ymin_type_1: FIXED
-      ymax_type_1: ITEM
-      ymax_item_1:
-        host: 'ZFS on Linux'
-        key: 'zfs.arcstats[c_max]'
-      graph_items:
-        - drawtype: GRADIENT_LINE
-          color: 0000EE
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[size]'
-        - sortorder: '1'
-          drawtype: BOLD_LINE
-          color: DD0000
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[c_max]'
-        - sortorder: '2'
-          color: 00BB00
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.arcstats[c_min]'
-    - uuid: 1be11abfd35a4e2ca59c233546a694cf
-      name: ZIL
+      name: 'ZFS: ARC breakdown'
       type: STACKED
       graph_items:
         - color: 1A7C11
           item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_commit_count]'
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[data_size]'
         - sortorder: '1'
-          color: '274482'
+          color: 2774A4
           item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_commit_writer_count]'
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[metadata_size]'
         - sortorder: '2'
           color: F63100
           item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_needcopy_count]'
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[dnode_size]'
         - sortorder: '3'
-          color: 2774A4
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_indirect_count]'
-        - sortorder: '4'
           color: A54F10
-          yaxisside: RIGHT
           item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_indirect_bytes]'
-        - sortorder: '5'
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[hdr_size]'
+        - sortorder: '4'
           color: FC6EA3
           item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_metaslab_normal_count]'
-        - sortorder: '6'
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[dbuf_size]'
+        - sortorder: '5'
           color: 6C59DC
+          item:
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[bonus_size]'
+    - uuid: 4c493303be4a45a7a96d3ef7246843c0
+      name: 'ZFS: ARC hit ratio'
+      ymin_type_1: FIXED
+      ymax_type_1: FIXED
+      graph_items:
+        - drawtype: GRADIENT_LINE
+          color: 199C0D
+          item:
+            host: 'ZFS by Zabbix agent'
+            key: zfs.arcstats.hit_ratio
+    - uuid: b2fce9515a7d4218a5e9015f212c2a60
+      name: 'ZFS: ARC size'
+      ymin_type_1: FIXED
+      graph_items:
+        - drawtype: GRADIENT_LINE
+          color: 2774A4
+          item:
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[size]'
+        - sortorder: '1'
+          color: 1A7C11
+          item:
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[mru_size]'
+        - sortorder: '2'
+          color: A54F10
+          item:
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[mfu_size]'
+        - sortorder: '3'
+          drawtype: DASHED_LINE
+          color: F63100
+          item:
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[c_max]'
+        - sortorder: '4'
+          drawtype: DASHED_LINE
+          color: '787878'
+          item:
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.arcstats[c_min]'
+    - uuid: 1be11abfd35a4e2ca59c233546a694cf
+      name: 'ZFS: ZIL activity'
+      graph_items:
+        - color: 1A7C11
+          item:
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.zil.rate[zil_commit_count]'
+        - sortorder: '1'
+          color: 2774A4
+          item:
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.zil.rate[zil_itx_count]'
+        - sortorder: '2'
+          color: F63100
           yaxisside: RIGHT
           item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_metaslab_normal_bytes]'
-        - sortorder: '7'
-          color: AC8C14
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_metaslab_slog_count]'
-        - sortorder: '8'
-          color: 611F27
-          yaxisside: RIGHT
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_metaslab_slog_bytes]'
-        - sortorder: '9'
-          color: F230E0
-          yaxisside: RIGHT
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_needcopy_bytes]'
-        - sortorder: '10'
-          color: 5CCD18
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_count]'
-        - sortorder: '11'
-          color: BB2A02
-          yaxisside: RIGHT
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_copied_bytes]'
-        - sortorder: '12'
-          color: 5A2B57
-          item:
-            host: 'ZFS on Linux'
-            key: 'zfs.zil[zil_itx_copied_count]'
+            host: 'ZFS by Zabbix agent'
+            key: 'zfs.zil.rate[zil_itx_metaslab_normal_bytes]'
