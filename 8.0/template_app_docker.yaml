@@ -384,44 +384,6 @@ zabbix_export:
           tags:
             - tag: component
               value: network
-        - uuid: cb1e486a170b4d668a77d0918f22e51c
-          name: 'Kernel memory enabled'
-          type: DEPENDENT
-          key: docker.kernel_mem.enabled
-          valuemap:
-            name: 'Docker flag'
-          preprocessing:
-            - type: JSONPATH
-              parameters:
-                - $.KernelMemory
-            - type: BOOL_TO_DECIMAL
-            - type: DISCARD_UNCHANGED_HEARTBEAT
-              parameters:
-                - 1d
-          master_item:
-            key: docker.info
-          tags:
-            - tag: component
-              value: memory
-        - uuid: 77a61a63d6ed4583a0c39ce377b11d4f
-          name: 'Kernel memory TCP enabled'
-          type: DEPENDENT
-          key: docker.kernel_mem_tcp.enabled
-          valuemap:
-            name: 'Docker flag'
-          preprocessing:
-            - type: JSONPATH
-              parameters:
-                - $.KernelMemoryTCP
-            - type: BOOL_TO_DECIMAL
-            - type: DISCARD_UNCHANGED_HEARTBEAT
-              parameters:
-                - 1d
-          master_item:
-            key: docker.info
-          tags:
-            - tag: component
-              value: memory
         - uuid: d645713e25c74686a47cf859725e655f
           name: 'Kernel version'
           type: DEPENDENT
@@ -777,6 +739,7 @@ zabbix_export:
               - macro: '{#NAME}'
                 value: '{$DOCKER.LLD.FILTER.CONTAINER.NOT_MATCHES}'
                 operator: NOT_MATCHES_REGEX
+          enabled_lifetime_type: DISABLE_NEVER
           description: |
             Discovery of containers metrics.
             
@@ -965,7 +928,8 @@ zabbix_export:
                 - type: JSONPATH
                   parameters:
                     - $.State.Health.FailingStreak
-                  error_handler: DISCARD_VALUE
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
                 - type: DISCARD_UNCHANGED_HEARTBEAT
                   parameters:
                     - 1h
@@ -1672,55 +1636,6 @@ zabbix_export:
                   item:
                     host: 'Docker by Zabbix agent 2'
                     key: 'docker.networks.tx_bytes["{#NAME}"]'
-        - uuid: 0b31468772c942cc8a401af2d33f17d2
-          name: 'Images discovery'
-          key: docker.images.discovery
-          delay: 15m
-          filter:
-            evaltype: AND
-            conditions:
-              - macro: '{#NAME}'
-                value: '{$DOCKER.LLD.FILTER.IMAGE.MATCHES}'
-              - macro: '{#NAME}'
-                value: '{$DOCKER.LLD.FILTER.IMAGE.NOT_MATCHES}'
-                operator: NOT_MATCHES_REGEX
-          description: 'Discovery of images metrics.'
-          item_prototypes:
-            - uuid: 63b19204b1d0459b9969234a719dab93
-              name: 'Image {#NAME}: Created'
-              type: DEPENDENT
-              key: 'docker.image.created["{#ID}"]'
-              units: unixtime
-              preprocessing:
-                - type: JSONPATH
-                  parameters:
-                    - '$[?(@.Id == "{#ID}")].Created.first()'
-                - type: DISCARD_UNCHANGED_HEARTBEAT
-                  parameters:
-                    - 1d
-              master_item:
-                key: docker.images
-              tags:
-                - tag: component
-                  value: system
-                - tag: image
-                  value: '{#NAME}'
-            - uuid: 4eb812ba952e417185f6ac499d6cb85a
-              name: 'Image {#NAME}: Size'
-              type: DEPENDENT
-              key: 'docker.image.size["{#ID}"]'
-              units: B
-              preprocessing:
-                - type: JSONPATH
-                  parameters:
-                    - '$[?(@.Id == "{#ID}")].Size.first()'
-              master_item:
-                key: docker.images
-              tags:
-                - tag: component
-                  value: storage
-                - tag: image
-                  value: '{#NAME}'
       tags:
         - tag: class
           value: software
@@ -1753,24 +1668,6 @@ zabbix_export:
             section_name: Filters
             label: 'Containers filter (exclude)'
             description: 'Filter to exclude discovered containers.'
-        - macro: '{$DOCKER.LLD.FILTER.IMAGE.MATCHES}'
-          value: '.*'
-          description: 'Filter of discoverable images.'
-          config:
-            type: TEXT
-            priority: '3'
-            section_name: Filters
-            label: 'Images filter (include)'
-            description: 'Filter of discoverable images.'
-        - macro: '{$DOCKER.LLD.FILTER.IMAGE.NOT_MATCHES}'
-          value: CHANGE_IF_NEEDED
-          description: 'Filter to exclude discovered images.'
-          config:
-            type: TEXT
-            priority: '4'
-            section_name: Filters
-            label: 'Images filter (exclude)'
-            description: 'Filter to exclude discovered images.'
       dashboards:
         - uuid: 7eb6472d07ac4c379e6b730b59a12507
           name: 'Docker overview'
