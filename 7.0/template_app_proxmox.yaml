@@ -632,8 +632,11 @@ zabbix_export:
               name: 'Proxmox VE: LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})]: high disk space usage'
               event_name: 'Proxmox VE: LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})] high disk space usage (over {$PVE.LXC.DISK.PUSE.MAX.WARN:"{#LXC.ID}"}% usage)'
               opdata: 'Current use: {ITEM.LASTVALUE1} of {ITEM.LASTVALUE2}'
+              status: DISABLED
               priority: WARNING
-              description: 'Disk space usage.'
+              description: |
+                Disk space usage of the CT root disk (the API reports no mount points).
+                Disabled: CT disks on ZFS are monitored by "ZFS by Zabbix agent" (root disk and mount points). Enable it on hosts with CTs on storage the node cannot see, e.g. Ceph RBD (see docs/proxmox-storage-monitoring.md).
               tags:
                 - tag: scope
                   value: performance
