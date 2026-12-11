@@ -149,6 +149,8 @@ zabbix_export:
                   expression: 'last(/Systemd by Zabbix agent 2/systemd.service.uptime["{#UNIT.NAME}"])<10m'
                   name: 'Systemd: {#UNIT.NAME} has been restarted'
                   event_name: 'Systemd: {#UNIT.NAME} has been restarted (uptime < 10m)'
+                  status: DISABLED
+                  discover: NO_DISCOVER
                   priority: INFO
                   description: 'Uptime is less than 10 minutes.'
                   manual_close: 'YES'
@@ -235,6 +237,199 @@ zabbix_export:
                   value: raw
                 - tag: component
                   value: socket
+        - uuid: 3f9a1c7e5b2d4e8fa6c0d1b79e3542a8
+          name: 'Timer units discovery'
+          key: 'systemd.unit.discovery[timer]'
+          delay: 30m
+          filter:
+            evaltype: AND
+            conditions:
+              - macro: '{#UNIT.ACTIVESTATE}'
+                value: '{$SYSTEMD.ACTIVESTATE.TIMER.MATCHES}'
+              - macro: '{#UNIT.ACTIVESTATE}'
+                value: '{$SYSTEMD.ACTIVESTATE.TIMER.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+              - macro: '{#UNIT.NAME}'
+                value: '{$SYSTEMD.NAME.TIMER.MATCHES}'
+              - macro: '{#UNIT.NAME}'
+                value: '{$SYSTEMD.NAME.TIMER.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+              - macro: '{#UNIT.UNITFILESTATE}'
+                value: '{$SYSTEMD.UNITFILESTATE.TIMER.MATCHES}'
+              - macro: '{#UNIT.UNITFILESTATE}'
+                value: '{$SYSTEMD.UNITFILESTATE.TIMER.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+          enabled_lifetime_type: DISABLE_NEVER
+          description: 'Discover systemd timer units and their details.'
+          item_prototypes:
+            - uuid: 0b4dc0634e514cdabaae72e8790f5a76
+              name: '{#UNIT.NAME}: Activated unit'
+              type: DEPENDENT
+              key: 'systemd.timer.activated_unit["{#UNIT.NAME}"]'
+              value_type: CHAR
+              description: 'The unit the timer activates when it elapses (Unit= in the timer, by default the service of the same name).'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.Triggers[0]'
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 30m
+              master_item:
+                key: 'systemd.unit.get["{#UNIT.NAME}"]'
+              tags:
+                - tag: component
+                  value: timer
+              trigger_prototypes:
+                - uuid: 6fa579ed35ba4af191433bc1fc8536c4
+                  expression: 'last(/Systemd by Zabbix agent 2/systemd.timer.activated_unit["{#UNIT.NAME}"])<>"{#UNIT.SERVICE}"'
+                  name: 'Systemd: {#UNIT.NAME}: Timer activates an unexpected unit'
+                  opdata: 'Activated unit: {ITEM.LASTVALUE1}'
+                  priority: INFO
+                  description: 'The timer activates a unit other than {#UNIT.SERVICE}, so the run results of the activated service are not monitored. Rename the service to match the timer.'
+                  tags:
+                    - tag: scope
+                      value: notice
+            - uuid: 7c2e9b41d05a4f3688e1a4c7b93d6f20
+              name: '{#UNIT.NAME}: Active state'
+              type: DEPENDENT
+              key: 'systemd.timer.active_state["{#UNIT.NAME}"]'
+              description: 'State value that reflects whether the unit is currently active or not. The following states are currently defined: "active", "reloading", "inactive", "failed", "activating", and "deactivating".'
+              valuemap:
+                name: 'Unit Active State'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.ActiveState.state
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 30m
+              master_item:
+                key: 'systemd.unit.get["{#UNIT.NAME}"]'
+              tags:
+                - tag: component
+                  value: timer
+              trigger_prototypes:
+                - uuid: b81d4a6f3e7c49d29a5f0c2e6d18b374
+                  expression: 'last(/Systemd by Zabbix agent 2/systemd.timer.active_state["{#UNIT.NAME}"])<>1'
+                  name: 'Systemd: {#UNIT.NAME}: Timer is not active'
+                  priority: WARNING
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: a24c6ba188904321a5d263ba858596cb
+              name: '{#UNIT.NAME}: Last run result'
+              type: DEPENDENT
+              key: 'systemd.timer.last_result["{#UNIT.NAME}"]'
+              value_type: CHAR
+              description: 'Result of the last finished run of {#UNIT.SERVICE}, the service activated by the timer. One value is stored per run. The following results are currently defined: "success", "protocol", "timeout", "exit-code", "signal", "core-dump", "watchdog", "start-limit-hit", and "resources".'
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      data = JSON.parse(value);
+                      var start = Number(data.ExecMainStartTimestamp);
+                      var exit = Number(data.ExecMainExitTimestamp);
+                      if (start === 0 || exit < start) {
+                        throw 'Service has no finished run.';
+                      }
+                      return exit + ' ' + data.Result;
+                  error_handler: DISCARD_VALUE
+                - type: DISCARD_UNCHANGED
+                - type: REGEX
+                  parameters:
+                    - '^\d+ (\S+)$'
+                    - \1
+              master_item:
+                key: 'systemd.unit.get["{#UNIT.SERVICE}",Service]'
+              tags:
+                - tag: component
+                  value: timer
+              trigger_prototypes:
+                - uuid: 3b60e3240bcf4ac89dcd1d3d5704bee6
+                  expression: 'count(/Systemd by Zabbix agent 2/systemd.timer.last_result["{#UNIT.NAME}"],#2,"ne","success")=2'
+                  name: 'Systemd: {#UNIT.NAME}: Service {#UNIT.SERVICE} failed repeatedly'
+                  event_name: 'Systemd: {#UNIT.NAME}: Service {#UNIT.SERVICE} failed repeatedly (last 2 runs)'
+                  opdata: 'Last result: {ITEM.LASTVALUE1}'
+                  priority: WARNING
+                  description: 'The last two runs of the service activated by the timer did not succeed. A single failed run is ignored.'
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: 5d0e7a92c4b34168b7f3e9a1d26c8045
+              name: '{#UNIT.NAME}: Load state'
+              type: DEPENDENT
+              key: 'systemd.timer.load_state["{#UNIT.NAME}"]'
+              description: 'State value that reflects whether the configuration file of this unit has been loaded. The following states are currently defined: "loaded", "error", and "masked".'
+              valuemap:
+                name: 'Unit Load State'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.LoadState.state
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 30m
+              master_item:
+                key: 'systemd.unit.get["{#UNIT.NAME}"]'
+              tags:
+                - tag: component
+                  value: timer
+            - uuid: e4a6c81f92d74b05a3c8f7e1b05d9632
+              name: '{#UNIT.NAME}: Unit file state'
+              type: DEPENDENT
+              key: 'systemd.timer.unitfile_state["{#UNIT.NAME}"]'
+              description: 'Encodes the install state of the unit file of FragmentPath. It currently knows the following states: "enabled", "enabled-runtime", "linked", "linked-runtime", "masked", "masked-runtime", "static", "disabled", and "invalid".'
+              valuemap:
+                name: 'Unit File State'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.UnitFileState.state
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 30m
+              master_item:
+                key: 'systemd.unit.get["{#UNIT.NAME}"]'
+              tags:
+                - tag: component
+                  value: timer
+            - uuid: 9b3f5d27a1e84c6d8f02b6e4c7a19d53
+              name: '{#UNIT.NAME}: Get unit info'
+              key: 'systemd.unit.get["{#UNIT.NAME}"]'
+              history: '0'
+              value_type: TEXT
+              description: |
+                Returns all properties of a systemd timer unit.
+                 Unit description: {#UNIT.DESCRIPTION}.
+              tags:
+                - tag: component
+                  value: raw
+                - tag: component
+                  value: timer
+            - uuid: c2969df446b14dcf93d84cad664f5a89
+              name: '{#UNIT.NAME}: Get service info'
+              key: 'systemd.unit.get["{#UNIT.SERVICE}",Service]'
+              history: '0'
+              value_type: TEXT
+              description: |
+                Returns all properties of the systemd service unit activated by the timer.
+                 Assumes the systemd default: the timer activates the service of the same name. A Unit= override in the timer is not followed.
+              tags:
+                - tag: component
+                  value: raw
+                - tag: component
+                  value: timer
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  return JSON.stringify(JSON.parse(value).map(function (unit) {
+                    unit['{#UNIT.SERVICE}'] = unit['{#UNIT.NAME}'].replace(/\.timer$/, '.service');
+                    return unit;
+                  }));
       tags:
         - tag: class
           value: software
@@ -279,6 +474,24 @@ zabbix_export:
             section_name: Filters
             label: 'Systemd socket active state filter (exclude)'
             description: 'Filter of systemd socket units by active state.'
+        - macro: '{$SYSTEMD.ACTIVESTATE.TIMER.MATCHES}'
+          value: .+
+          description: 'Filter of systemd timer units by active state.'
+          config:
+            type: TEXT
+            priority: '17'
+            section_name: Filters
+            label: 'Systemd timer active state filter (include)'
+            description: 'Filter of systemd timer units by active state.'
+        - macro: '{$SYSTEMD.ACTIVESTATE.TIMER.NOT_MATCHES}'
+          value: ^inactive$
+          description: 'Filter of systemd timer units by active state.'
+          config:
+            type: TEXT
+            priority: '18'
+            section_name: Filters
+            label: 'Systemd timer active state filter (exclude)'
+            description: 'Filter of systemd timer units by active state.'
         - macro: '{$SYSTEMD.NAME.SERVICE.MATCHES}'
           value: .+
           description: 'Filter of systemd service units by name.'
@@ -315,6 +528,24 @@ zabbix_export:
             section_name: Filters
             label: 'Systemd socket name filter (exclude)'
             description: 'Filter of systemd socket units by name.'
+        - macro: '{$SYSTEMD.NAME.TIMER.MATCHES}'
+          value: .+
+          description: 'Filter of systemd timer units by name.'
+          config:
+            type: TEXT
+            priority: '15'
+            section_name: Filters
+            label: 'Systemd timer name filter (include)'
+            description: 'Filter of systemd timer units by name.'
+        - macro: '{$SYSTEMD.NAME.TIMER.NOT_MATCHES}'
+          value: CHANGE_IF_NEEDED
+          description: 'Filter of systemd timer units by name.'
+          config:
+            type: TEXT
+            priority: '16'
+            section_name: Filters
+            label: 'Systemd timer name filter (exclude)'
+            description: 'Filter of systemd timer units by name.'
         - macro: '{$SYSTEMD.SERVICETYPE.SERVICE.MATCHES}'
           value: .+
           description: 'Filter of systemd service units by service type.'
@@ -369,6 +600,24 @@ zabbix_export:
             section_name: Filters
             label: 'Systemd socket unit file state filter (exclude)'
             description: 'Filter of systemd socket units by unit file state.'
+        - macro: '{$SYSTEMD.UNITFILESTATE.TIMER.MATCHES}'
+          value: ^enabled$
+          description: 'Filter of systemd timer units by unit file state.'
+          config:
+            type: TEXT
+            priority: '19'
+            section_name: Filters
+            label: 'Systemd timer unit file state filter (include)'
+            description: 'Filter of systemd timer units by unit file state.'
+        - macro: '{$SYSTEMD.UNITFILESTATE.TIMER.NOT_MATCHES}'
+          value: CHANGE_IF_NEEDED
+          description: 'Filter of systemd timer units by unit file state.'
+          config:
+            type: TEXT
+            priority: '20'
+            section_name: Filters
+            label: 'Systemd timer unit file state filter (exclude)'
+            description: 'Filter of systemd timer units by unit file state.'
       dashboards:
         - uuid: 35c40e164dc64c3997206b042a49f5c4
           name: 'Systemd: Overview'
@@ -407,6 +656,26 @@ zabbix_export:
                     - type: STRING
                       name: reference
                       value: AAAAB
+                    - type: INTEGER
+                      name: rows
+                      value: '5'
+                    - type: INTEGER
+                      name: source_type
+                      value: '3'
+            - name: Timers
+              widgets:
+                - type: graphprototype
+                  width: '72'
+                  height: '20'
+                  fields:
+                    - type: ITEM_PROTOTYPE
+                      name: itemid.0
+                      value:
+                        host: 'Systemd by Zabbix agent 2'
+                        key: 'systemd.timer.active_state["{#UNIT.NAME}"]'
+                    - type: STRING
+                      name: reference
+                      value: AAAAC
                     - type: INTEGER
                       name: rows
                       value: '5'
