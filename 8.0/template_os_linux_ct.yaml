@@ -12,7 +12,7 @@ zabbix_export:
         
         Changes compared to the official template:
         - Meant to run alongside 'Proxmox VE by HTTP', which covers CPU, memory, swap, uptime, network traffic and root disk usage of each container from the hypervisor. These items are removed here.
-        - Removed items that show the host's values in a container: kernel limits (open files, processes), block devices, load average, CPU time per mode.
+        - Removed items that show the host's values in a container: kernel limits (open files, processes), block devices, load average, CPU time per mode, local time (a container has no clock of its own).
         - Operating system read from /etc/os-release (system.sw.os[name]); /proc/version shows the host's kernel.
         - 'System description' (uname) and the dashboard removed.
         - Trigger prefix 'LXC:' instead of 'Linux:'.
@@ -35,7 +35,7 @@ zabbix_export:
         
         Changes compared to the official template:
         - Meant to run alongside 'Proxmox VE by HTTP', which covers CPU, memory, swap, uptime, network traffic and root disk usage of each container from the hypervisor. These items are removed here.
-        - Removed items that show the host's values in a container: kernel limits (open files, processes), block devices, load average, CPU time per mode.
+        - Removed items that show the host's values in a container: kernel limits (open files, processes), block devices, load average, CPU time per mode, local time (a container has no clock of its own).
         - Operating system read from /etc/os-release (system.sw.os[name]); /proc/version shows the host's kernel.
         - 'System description' (uname) and the dashboard removed.
         - Trigger prefix 'LXC:' instead of 'Linux:'.
@@ -137,29 +137,6 @@ zabbix_export:
                   value: notice
                 - tag: scope
                   value: security
-        - uuid: d742af7dfbaa4808921db03cc1d6ecea
-          name: 'System local time'
-          key: system.localtime
-          units: unixtime
-          description: 'The local system time of the host.'
-          tags:
-            - tag: component
-              value: system
-          triggers:
-            - uuid: d4cd109e09624e4cbf4155ee70031f7c
-              expression: 'fuzzytime(/Linux CT by Zabbix agent/system.localtime,{$SYSTEM.FUZZYTIME.MAX})=0'
-              recovery_mode: RECOVERY_EXPRESSION
-              recovery_expression: 'fuzzytime(/Linux CT by Zabbix agent/system.localtime,{$SYSTEM.FUZZYTIME.MIN})=1'
-              name: 'LXC: System time is out of sync'
-              event_name: 'LXC: System time is out of sync (diff with Zabbix server > {$SYSTEM.FUZZYTIME.MAX})'
-              priority: WARNING
-              description: 'The host''s system time is different from Zabbix server time.'
-              manual_close: 'YES'
-              tags:
-                - tag: scope
-                  value: availability
-                - tag: scope
-                  value: performance
         - uuid: bd483f5e8cbc444380e3083c5cee0244
           name: 'Operating system architecture'
           key: system.sw.arch
@@ -587,24 +564,6 @@ zabbix_export:
             priority: '1'
             label: 'Seconds since the last Zabbix agent seen'
             description: 'Timeout after which agent is considered unavailable.'
-        - macro: '{$SYSTEM.FUZZYTIME.MAX}'
-          value: 5s
-          description: 'The upper threshold for difference of system time.'
-          config:
-            type: TEXT
-            priority: '27'
-            section_name: Thresholds
-            label: 'The upper threshold for difference of system time'
-            description: 'Upper threshold for difference of system time.'
-        - macro: '{$SYSTEM.FUZZYTIME.MIN}'
-          value: 10s
-          description: 'The lower threshold for difference of system time. Used in recovery expression to avoid trigger flapping.'
-          config:
-            type: TEXT
-            priority: '26'
-            section_name: Thresholds
-            label: 'The lower threshold for difference of system time'
-            description: 'Lower threshold for difference of system time.'
         - macro: '{$VFS.FS.FSNAME.MATCHES}'
           value: .+
           description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
