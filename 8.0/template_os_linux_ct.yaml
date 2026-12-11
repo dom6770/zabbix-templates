@@ -8,7 +8,14 @@ zabbix_export:
       template: 'Linux CT by Zabbix agent'
       name: 'Linux CT by Zabbix agent'
       description: |
-        This is an official Linux template. It requires Zabbix agent 8.0 or newer.
+        LXC container template (Proxmox VE), based on the official 'Linux by Zabbix agent' template (8.0-3). It requires Zabbix agent 8.0 or newer.
+        
+        Changes compared to the official template:
+        - Memory and swap read from /proc/meminfo, uptime from /proc/uptime. lxcfs virtualizes these files, while the agent's native keys use sysinfo() and return the host's values.
+        - Load average needs lxcfs with loadavg virtualization (-l) on the Proxmox VE host, otherwise it shows the host's load.
+        - Block device discovery disabled: /sys/block shows the host's disks.
+        - Trigger 'Operating system description has changed' disabled.
+        - Trigger prefix 'LXC:' instead of 'Linux:'.
         
         Notes on filesystem (FS) discovery:
           - The ext4/3/2 FS reserves space for privileged usage, typically set at 5% by default.
@@ -24,7 +31,14 @@ zabbix_export:
       readme: |
         ## Overview
         
-        This is an official Linux template. It requires Zabbix agent 8.0 or newer.
+        LXC container template (Proxmox VE), based on the official 'Linux by Zabbix agent' template (8.0-3). It requires Zabbix agent 8.0 or newer.
+        
+        Changes compared to the official template:
+        - Memory and swap read from /proc/meminfo, uptime from /proc/uptime. lxcfs virtualizes these files, while the agent's native keys use sysinfo() and return the host's values.
+        - Load average needs lxcfs with loadavg virtualization (-l) on the Proxmox VE host, otherwise it shows the host's load.
+        - Block device discovery disabled: /sys/block shows the host's disks.
+        - Trigger 'Operating system description has changed' disabled.
+        - Trigger prefix 'LXC:' instead of 'Linux:'.
         
         #### Notes on filesystem (FS) discovery:
         - The ext4/3/2 FS reserves space for privileged usage, typically set at 5% by default.
@@ -99,11 +113,11 @@ zabbix_export:
           triggers:
             - uuid: 492e4d2b8d484feeb8d650da980248a6
               expression: 'last(/Linux CT by Zabbix agent/kernel.maxfiles)<{$KERNEL.MAXFILES.MIN}'
-              name: 'Linux: Configured max number of open file descriptors is too low'
-              event_name: 'Linux: Configured max number of open file descriptors is too low (< {$KERNEL.MAXFILES.MIN})'
+              name: 'LXC: Configured max number of open file descriptors is too low'
+              event_name: 'LXC: Configured max number of open file descriptors is too low (< {$KERNEL.MAXFILES.MIN})'
               priority: INFO
               dependencies:
-                - name: 'Linux: Getting closer to file descriptors limit'
+                - name: 'LXC: Getting closer to file descriptors limit'
                   expression: 'min(/Linux CT by Zabbix agent/kernel.openfiles,5m)/last(/Linux CT by Zabbix agent/kernel.maxfiles)*100>80'
               tags:
                 - tag: scope
@@ -123,11 +137,11 @@ zabbix_export:
           triggers:
             - uuid: 9967d802a7f94bda9807150fc344ebd0
               expression: 'last(/Linux CT by Zabbix agent/kernel.maxproc)<{$KERNEL.MAXPROC.MIN}'
-              name: 'Linux: Configured max number of processes is too low'
-              event_name: 'Linux: Configured max number of processes is too low (< {$KERNEL.MAXPROC.MIN})'
+              name: 'LXC: Configured max number of processes is too low'
+              event_name: 'LXC: Configured max number of processes is too low (< {$KERNEL.MAXPROC.MIN})'
               priority: INFO
               dependencies:
-                - name: 'Linux: Getting closer to process limit'
+                - name: 'LXC: Getting closer to process limit'
                   expression: 'last(/Linux CT by Zabbix agent/proc.num)/last(/Linux CT by Zabbix agent/kernel.maxproc)*100>80'
               tags:
                 - tag: scope
@@ -250,13 +264,13 @@ zabbix_export:
           triggers:
             - uuid: b80b68271eec4334a5d7fd9e846b78ae
               expression: 'min(/Linux CT by Zabbix agent/system.cpu.util,5m)>{$CPU.UTIL.CRIT}'
-              name: 'Linux: High CPU utilization'
-              event_name: 'Linux: High CPU utilization (over {$CPU.UTIL.CRIT}% for 5m)'
+              name: 'LXC: High CPU utilization'
+              event_name: 'LXC: High CPU utilization (over {$CPU.UTIL.CRIT}% for 5m)'
               opdata: 'Current utilization: {ITEM.LASTVALUE1}'
               priority: WARNING
               description: 'CPU utilization is too high. The system might be slow to respond.'
               dependencies:
-                - name: 'Linux: Load average is too high'
+                - name: 'LXC: Load average is too high'
                   expression: |
                     min(/Linux CT by Zabbix agent/system.cpu.load[all,avg1],5m)/last(/Linux CT by Zabbix agent/system.cpu.num)>{$LOAD_AVG_PER_CPU.MAX.WARN}
                     and last(/Linux CT by Zabbix agent/system.cpu.load[all,avg5])>0
@@ -371,8 +385,8 @@ zabbix_export:
           triggers:
             - uuid: f52a765268854ac29f3a071d4ceebfe4
               expression: 'change(/Linux CT by Zabbix agent/system.hostname) and length(last(/Linux CT by Zabbix agent/system.hostname))>0'
-              name: 'Linux: System name has changed'
-              event_name: 'Linux: System name has changed (new name: {ITEM.VALUE})'
+              name: 'LXC: System name has changed'
+              event_name: 'LXC: System name has changed (new name: {ITEM.VALUE})'
               priority: INFO
               description: 'The name of the system has changed. Acknowledge to close the problem manually.'
               manual_close: 'YES'
@@ -394,8 +408,8 @@ zabbix_export:
               expression: 'fuzzytime(/Linux CT by Zabbix agent/system.localtime,{$SYSTEM.FUZZYTIME.MAX})=0'
               recovery_mode: RECOVERY_EXPRESSION
               recovery_expression: 'fuzzytime(/Linux CT by Zabbix agent/system.localtime,{$SYSTEM.FUZZYTIME.MIN})=1'
-              name: 'Linux: System time is out of sync'
-              event_name: 'Linux: System time is out of sync (diff with Zabbix server > {$SYSTEM.FUZZYTIME.MAX})'
+              name: 'LXC: System time is out of sync'
+              event_name: 'LXC: System time is out of sync (diff with Zabbix server > {$SYSTEM.FUZZYTIME.MAX})'
               priority: WARNING
               description: 'The host''s system time is different from Zabbix server time.'
               manual_close: 'YES'
@@ -433,12 +447,13 @@ zabbix_export:
           triggers:
             - uuid: e7c95220c2784666a67af15092bf5fde
               expression: 'change(/Linux CT by Zabbix agent/system.sw.os) and length(last(/Linux CT by Zabbix agent/system.sw.os))>0'
-              name: 'Linux: Operating system description has changed'
+              name: 'LXC: Operating system description has changed'
+              status: DISABLED
               priority: INFO
               description: 'The description of the operating system has changed. Possible reasons are that the system has been updated or replaced. Acknowledge to close the problem manually.'
               manual_close: 'YES'
               dependencies:
-                - name: 'Linux: System name has changed'
+                - name: 'LXC: System name has changed'
                   expression: 'change(/Linux CT by Zabbix agent/system.hostname) and length(last(/Linux CT by Zabbix agent/system.hostname))>0'
               tags:
                 - tag: scope
@@ -460,7 +475,7 @@ zabbix_export:
           triggers:
             - uuid: 1d94c585206c49bdbf8219e1d3f1a960
               expression: 'change(/Linux CT by Zabbix agent/system.sw.packages.get)<>0'
-              name: 'Linux: Number of installed packages has been changed'
+              name: 'LXC: Number of installed packages has been changed'
               priority: WARNING
               manual_close: 'YES'
               tags:
@@ -468,9 +483,20 @@ zabbix_export:
                   value: notice
         - uuid: 9c55f435800d490d850714e75e546d53
           name: 'Free swap space'
+          type: DEPENDENT
           key: 'system.swap.size[,free]'
           units: B
-          description: 'The free space of the swap volume/file expressed in bytes.'
+          description: 'The free swap space of the container expressed in bytes. Read from /proc/meminfo (virtualized by lxcfs).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'SwapFree:\s+(\d+)'
+                - \1
+            - type: MULTIPLIER
+              parameters:
+                - '1024'
+          master_item:
+            key: 'vfs.file.contents[/proc/meminfo]'
           tags:
             - tag: component
               value: memory
@@ -478,10 +504,21 @@ zabbix_export:
               value: storage
         - uuid: 16e0abfb24c9490580cd909745b6a165
           name: 'Free swap space in %'
+          type: DEPENDENT
           key: 'system.swap.size[,pfree]'
           value_type: FLOAT
           units: '%'
-          description: 'The free space of the swap volume/file expressed in %.'
+          description: 'The free swap space of the container expressed in %. Read from /proc/meminfo (virtualized by lxcfs).'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var total = value.match(/^SwapTotal:\s+(\d+)/m), free = value.match(/^SwapFree:\s+(\d+)/m);
+                  if (!total || !free) throw 'Cannot find SwapTotal/SwapFree in /proc/meminfo.';
+                  // same as the agent: no swap counts as 100% free
+                  return total[1] == 0 ? 100 : free[1] / total[1] * 100;
+          master_item:
+            key: 'vfs.file.contents[/proc/meminfo]'
           tags:
             - tag: component
               value: memory
@@ -489,9 +526,20 @@ zabbix_export:
               value: storage
         - uuid: ca9b219d014f4eb196fcdaa04a1b936c
           name: 'Total swap space'
+          type: DEPENDENT
           key: 'system.swap.size[,total]'
           units: B
-          description: 'The total space of the swap volume/file expressed in bytes.'
+          description: 'The total swap space of the container expressed in bytes. Read from /proc/meminfo (virtualized by lxcfs).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'SwapTotal:\s+(\d+)'
+                - \1
+            - type: MULTIPLIER
+              parameters:
+                - '1024'
+          master_item:
+            key: 'vfs.file.contents[/proc/meminfo]'
           tags:
             - tag: component
               value: memory
@@ -512,19 +560,26 @@ zabbix_export:
               value: system
         - uuid: 0fc2d9f4eb5241b3bbf3cc9b9596810a
           name: 'System uptime'
+          type: DEPENDENT
           key: system.uptime
-          delay: 30s
           trends: '0'
           units: uptime
-          description: 'The system uptime expressed in the following format: "N days, hh:mm:ss".'
+          description: 'The container uptime expressed in the following format: "N days, hh:mm:ss". Read from /proc/uptime (virtualized by lxcfs).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - '^(\d+)'
+                - \1
+          master_item:
+            key: 'vfs.file.contents[/proc/uptime]'
           tags:
             - tag: component
               value: system
           triggers:
             - uuid: 72170b2dedef4b9a9de21f51fd63d339
               expression: 'last(/Linux CT by Zabbix agent/system.uptime)<10m'
-              name: 'Linux: {HOST.NAME} has been restarted'
-              event_name: 'Linux: {HOST.NAME} has been restarted (uptime < 10m)'
+              name: 'LXC: {HOST.NAME} has been restarted'
+              event_name: 'LXC: {HOST.NAME} has been restarted (uptime < 10m)'
               priority: WARNING
               description: 'The host uptime is less than 10 minutes.'
               manual_close: 'YES'
@@ -544,6 +599,7 @@ zabbix_export:
           delay: 3m
           history: '0'
           value_type: TEXT
+          status: DISABLED
           description: 'The `vfs.dev.get` key acquires raw information set about the block devices. Later to be extracted by preprocessing in dependent items.'
           tags:
             - tag: component
@@ -563,44 +619,90 @@ zabbix_export:
           triggers:
             - uuid: 7e4a9db005d74e60843da0f2420ed284
               expression: 'last(/Linux CT by Zabbix agent/vfs.file.cksum[/etc/passwd,sha256],#1)<>last(/Linux CT by Zabbix agent/vfs.file.cksum[/etc/passwd,sha256],#2)'
-              name: 'Linux: /etc/passwd has been changed'
+              name: 'LXC: /etc/passwd has been changed'
               priority: INFO
               manual_close: 'YES'
               dependencies:
-                - name: 'Linux: Operating system description has changed'
+                - name: 'LXC: Operating system description has changed'
                   expression: 'change(/Linux CT by Zabbix agent/system.sw.os) and length(last(/Linux CT by Zabbix agent/system.sw.os))>0'
-                - name: 'Linux: System name has changed'
+                - name: 'LXC: System name has changed'
                   expression: 'change(/Linux CT by Zabbix agent/system.hostname) and length(last(/Linux CT by Zabbix agent/system.hostname))>0'
               tags:
                 - tag: scope
                   value: security
+        - uuid: 1b852b000d644d9699c52ab3b1077697
+          name: 'Get memory information'
+          key: 'vfs.file.contents[/proc/meminfo]'
+          history: '0'
+          value_type: TEXT
+          description: 'Raw /proc/meminfo of the container (virtualized by lxcfs). Later to be extracted by preprocessing in dependent items.'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: d040904566554880bed3a645810d9031
+          name: 'Get uptime'
+          key: 'vfs.file.contents[/proc/uptime]'
+          delay: 30s
+          history: '0'
+          value_type: TEXT
+          description: 'Raw /proc/uptime of the container (virtualized by lxcfs). Later to be extracted by preprocessing in dependent items.'
+          tags:
+            - tag: component
+              value: raw
         - uuid: 39ec00cc87f046d9a60c024ce9d9a1cc
           name: 'Available memory'
+          type: DEPENDENT
           key: 'vm.memory.size[available]'
           units: B
-          description: |
-            The available memory:
-            - in Linux = free + buffers + cache;
-            - on other platforms calculation may vary.
-            
-            See also Appendixes in Zabbix Documentation about parameters of the `vm.memory.size` item.
+          description: 'The available memory of the container (MemAvailable) expressed in bytes. Read from /proc/meminfo (virtualized by lxcfs).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'MemAvailable:\s+(\d+)'
+                - \1
+            - type: MULTIPLIER
+              parameters:
+                - '1024'
+          master_item:
+            key: 'vfs.file.contents[/proc/meminfo]'
           tags:
             - tag: component
               value: memory
         - uuid: 6e6fb87b49624b1c97f0d5fe02800688
           name: 'Available memory in %'
+          type: DEPENDENT
           key: 'vm.memory.size[pavailable]'
           value_type: FLOAT
           units: '%'
-          description: 'The available memory as percentage of the total. See also Appendixes in Zabbix Documentation about parameters of the `vm.memory.size` item.'
+          description: 'The available memory of the container as percentage of the total. Read from /proc/meminfo (virtualized by lxcfs).'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  var total = value.match(/^MemTotal:\s+(\d+)/m), avail = value.match(/^MemAvailable:\s+(\d+)/m);
+                  if (!total || !avail || total[1] == 0) throw 'Cannot find MemTotal/MemAvailable in /proc/meminfo.';
+                  return avail[1] / total[1] * 100;
+          master_item:
+            key: 'vfs.file.contents[/proc/meminfo]'
           tags:
             - tag: component
               value: memory
         - uuid: 0718d78d811a48cf99fd205e770d36d5
           name: 'Total memory'
+          type: DEPENDENT
           key: 'vm.memory.size[total]'
           units: B
-          description: 'Total memory expressed in bytes.'
+          description: 'Total memory of the container expressed in bytes. Read from /proc/meminfo (virtualized by lxcfs).'
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'MemTotal:\s+(\d+)'
+                - \1
+            - type: MULTIPLIER
+              parameters:
+                - '1024'
+          master_item:
+            key: 'vfs.file.contents[/proc/meminfo]'
           tags:
             - tag: component
               value: memory
@@ -623,12 +725,12 @@ zabbix_export:
           triggers:
             - uuid: 32d565f5eafd49f595fc2b4f5cf1ab80
               expression: 'min(/Linux CT by Zabbix agent/vm.memory.util,5m)>{$MEMORY.UTIL.MAX}'
-              name: 'Linux: High memory utilization'
-              event_name: 'Linux: High memory utilization (>{$MEMORY.UTIL.MAX}% for 5m)'
+              name: 'LXC: High memory utilization'
+              event_name: 'LXC: High memory utilization (>{$MEMORY.UTIL.MAX}% for 5m)'
               priority: AVERAGE
               description: 'The system is running out of free memory.'
               dependencies:
-                - name: 'Linux: Lack of available memory'
+                - name: 'LXC: Lack of available memory'
                   expression: 'max(/Linux CT by Zabbix agent/vm.memory.size[available],5m)<{$MEMORY.AVAILABLE.MIN} and last(/Linux CT by Zabbix agent/vm.memory.size[total])>0'
               tags:
                 - tag: scope
@@ -648,8 +750,8 @@ zabbix_export:
           triggers:
             - uuid: 21fb5bee11834d9c8937cefe46677ee4
               expression: 'max(/Linux CT by Zabbix agent/zabbix[host,agent,available],{$AGENT.TIMEOUT})=0'
-              name: 'Linux: Zabbix agent is not available'
-              event_name: 'Linux: Zabbix agent is not available (for {$AGENT.TIMEOUT})'
+              name: 'LXC: Zabbix agent is not available'
+              event_name: 'LXC: Zabbix agent is not available (for {$AGENT.TIMEOUT})'
               priority: AVERAGE
               description: 'For passive agents only, host availability is used with `{$AGENT.TIMEOUT}` as a time threshold.'
               manual_close: 'YES'
@@ -783,7 +885,7 @@ zabbix_export:
                     and (last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"],#1)<>last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"],#2))
                   recovery_mode: RECOVERY_EXPRESSION
                   recovery_expression: 'last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"])<>2 or {$IFCONTROL:"{#IFNAME}"}=0'
-                  name: 'Linux: Interface {#IFNAME}: Link down'
+                  name: 'LXC: Interface {#IFNAME}: Link down'
                   opdata: 'Current state: {ITEM.LASTVALUE1}'
                   priority: AVERAGE
                   description: |
@@ -943,13 +1045,13 @@ zabbix_export:
               recovery_expression: |
                 (change(/Linux CT by Zabbix agent/net.if.get.speed["{#IFNAME}"])>0 and last(/Linux CT by Zabbix agent/net.if.get.speed["{#IFNAME}"],#2)>0) or
                 last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"])=2
-              name: 'Linux: Interface {#IFNAME}: Ethernet has changed to lower speed than it was before'
+              name: 'LXC: Interface {#IFNAME}: Ethernet has changed to lower speed than it was before'
               opdata: 'Current reported speed: {ITEM.LASTVALUE1}'
               priority: INFO
               description: 'This Ethernet connection has transitioned down from its known maximum speed. This might be a sign of autonegotiation issues. Acknowledge to close the problem manually.'
               manual_close: 'YES'
               dependencies:
-                - name: 'Linux: Interface {#IFNAME}: Link down'
+                - name: 'LXC: Interface {#IFNAME}: Link down'
                   expression: |
                     {$IFCONTROL:"{#IFNAME}"}=1 and last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"])=2
                     and (last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"],#1)<>last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"],#2))
@@ -966,14 +1068,14 @@ zabbix_export:
               recovery_expression: |
                 avg(/Linux CT by Zabbix agent/net.if.get.in["{#IFNAME}"],15m)<(({$IF.UTIL.MAX:"{#IFNAME}"}-3)/100)*last(/Linux CT by Zabbix agent/net.if.get.speed["{#IFNAME}"]) and
                 avg(/Linux CT by Zabbix agent/net.if.get.out["{#IFNAME}"],15m)<(({$IF.UTIL.MAX:"{#IFNAME}"}-3)/100)*last(/Linux CT by Zabbix agent/net.if.get.speed["{#IFNAME}"])
-              name: 'Linux: Interface {#IFNAME}: High bandwidth usage'
-              event_name: 'Linux: Interface {#IFNAME}: High bandwidth usage (>{$IF.UTIL.MAX:"{#IFNAME}"}%)'
+              name: 'LXC: Interface {#IFNAME}: High bandwidth usage'
+              event_name: 'LXC: Interface {#IFNAME}: High bandwidth usage (>{$IF.UTIL.MAX:"{#IFNAME}"}%)'
               opdata: 'In: {ITEM.LASTVALUE1}, out: {ITEM.LASTVALUE3}, speed: {ITEM.LASTVALUE2}'
               priority: WARNING
               description: 'The utilization of the network interface is close to its estimated maximum bandwidth.'
               manual_close: 'YES'
               dependencies:
-                - name: 'Linux: Interface {#IFNAME}: Link down'
+                - name: 'LXC: Interface {#IFNAME}: Link down'
                   expression: |
                     {$IFCONTROL:"{#IFNAME}"}=1 and last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"])=2
                     and (last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"],#1)<>last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"],#2))
@@ -989,14 +1091,14 @@ zabbix_export:
               recovery_expression: |
                 max(/Linux CT by Zabbix agent/net.if.get.in.errors["{#IFNAME}"],5m)<{$IF.ERRORS.WARN:"{#IFNAME}"}*0.8
                 and max(/Linux CT by Zabbix agent/net.if.get.out.errors["{#IFNAME}"],5m)<{$IF.ERRORS.WARN:"{#IFNAME}"}*0.8
-              name: 'Linux: Interface {#IFNAME}: High error rate'
-              event_name: 'Linux: Interface {#IFNAME}: High error rate (>{$IF.ERRORS.WARN:"{#IFNAME}"} for 5m)'
+              name: 'LXC: Interface {#IFNAME}: High error rate'
+              event_name: 'LXC: Interface {#IFNAME}: High error rate (>{$IF.ERRORS.WARN:"{#IFNAME}"} for 5m)'
               opdata: 'errors in: {ITEM.LASTVALUE1}, errors out: {ITEM.LASTVALUE2}'
               priority: WARNING
               description: 'It recovers when it is below 80% of the `{$IF.ERRORS.WARN:"{#IFNAME}"}` threshold.'
               manual_close: 'YES'
               dependencies:
-                - name: 'Linux: Interface {#IFNAME}: Link down'
+                - name: 'LXC: Interface {#IFNAME}: Link down'
                   expression: |
                     {$IFCONTROL:"{#IFNAME}"}=1 and last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"])=2
                     and (last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"],#1)<>last(/Linux CT by Zabbix agent/net.if.get.operstate["{#IFNAME}"],#2))
@@ -1061,6 +1163,7 @@ zabbix_export:
           name: 'Block devices discovery'
           type: DEPENDENT
           key: vfs.dev.dependent.discovery
+          status: DISABLED
           filter:
             evaltype: AND
             conditions:
@@ -1294,8 +1397,8 @@ zabbix_export:
           trigger_prototypes:
             - uuid: ab9fd05139304d39ae6b72eec7c2bb61
               expression: 'min(/Linux CT by Zabbix agent/vfs.dev.read.await[{#DEVNAME}],15m) > {$VFS.DEV.READ.AWAIT.WARN:"{#DEVNAME}"} or min(/Linux CT by Zabbix agent/vfs.dev.write.await[{#DEVNAME}],15m) > {$VFS.DEV.WRITE.AWAIT.WARN:"{#DEVNAME}"}'
-              name: 'Linux: {#DEVNAME}: Disk read/write request responses are too high'
-              event_name: 'Linux: {#DEVNAME}: Disk read/write request responses are too high (read > {$VFS.DEV.READ.AWAIT.WARN:"{#DEVNAME}"} ms for 15m or write > {$VFS.DEV.WRITE.AWAIT.WARN:"{#DEVNAME}"} ms for 15m)'
+              name: 'LXC: {#DEVNAME}: Disk read/write request responses are too high'
+              event_name: 'LXC: {#DEVNAME}: Disk read/write request responses are too high (read > {$VFS.DEV.READ.AWAIT.WARN:"{#DEVNAME}"} ms for 15m or write > {$VFS.DEV.WRITE.AWAIT.WARN:"{#DEVNAME}"} ms for 15m)'
               priority: WARNING
               description: 'This trigger might indicate the disk `{#DEVNAME}` saturation.'
               manual_close: 'YES'
@@ -1410,8 +1513,8 @@ zabbix_export:
               trigger_prototypes:
                 - uuid: f670cc7df54941e9837e040b4ead262c
                   expression: 'min(/Linux CT by Zabbix agent/vfs.fs.dependent.inode[{#FSNAME},pfree],5m)<{$VFS.FS.INODE.PFREE.MIN.CRIT:"{#FSNAME}"}'
-                  name: 'Linux: FS [{#FSNAME}]: Running out of free inodes'
-                  event_name: 'Linux: FS [{#FSNAME}]: Running out of free inodes (free < {$VFS.FS.INODE.PFREE.MIN.CRIT:"{#FSNAME}"}%)'
+                  name: 'LXC: FS [{#FSNAME}]: Running out of free inodes'
+                  event_name: 'LXC: FS [{#FSNAME}]: Running out of free inodes (free < {$VFS.FS.INODE.PFREE.MIN.CRIT:"{#FSNAME}"}%)'
                   opdata: 'Free inodes: {ITEM.LASTVALUE1}'
                   priority: AVERAGE
                   description: 'Disk writing may fail if index nodes are exhausted, leading to error messages like "No space left on device" or "Disk is full", despite available free space.'
@@ -1422,13 +1525,13 @@ zabbix_export:
                       value: performance
                 - uuid: 5993ffdc1bbb4ead90d0c2c68dacfdc6
                   expression: 'min(/Linux CT by Zabbix agent/vfs.fs.dependent.inode[{#FSNAME},pfree],5m)<{$VFS.FS.INODE.PFREE.MIN.WARN:"{#FSNAME}"}'
-                  name: 'Linux: FS [{#FSNAME}]: Running out of free inodes'
-                  event_name: 'Linux: FS [{#FSNAME}]: Running out of free inodes (free < {$VFS.FS.INODE.PFREE.MIN.WARN:"{#FSNAME}"}%)'
+                  name: 'LXC: FS [{#FSNAME}]: Running out of free inodes'
+                  event_name: 'LXC: FS [{#FSNAME}]: Running out of free inodes (free < {$VFS.FS.INODE.PFREE.MIN.WARN:"{#FSNAME}"}%)'
                   opdata: 'Free inodes: {ITEM.LASTVALUE1}'
                   priority: WARNING
                   description: 'Disk writing may fail if index nodes are exhausted, leading to error messages like "No space left on device" or "Disk is full", despite available free space.'
                   dependencies:
-                    - name: 'Linux: FS [{#FSNAME}]: Running out of free inodes'
+                    - name: 'LXC: FS [{#FSNAME}]: Running out of free inodes'
                       expression: 'min(/Linux CT by Zabbix agent/vfs.fs.dependent.inode[{#FSNAME},pfree],5m)<{$VFS.FS.INODE.PFREE.MIN.CRIT:"{#FSNAME}"}'
                   tags:
                     - tag: scope
@@ -1477,8 +1580,8 @@ zabbix_export:
               trigger_prototypes:
                 - uuid: e9bc802abdb945deb94069fbc37293bf
                   expression: 'min(/Linux CT by Zabbix agent/vfs.fs.dependent.size[{#FSNAME},pused],5m)>{$VFS.FS.PUSED.MAX.CRIT:"{#FSNAME}"}'
-                  name: 'Linux: FS [{#FSNAME}]: Space is critically low'
-                  event_name: 'Linux: FS [{#FSNAME}]: Space is critically low (used > {$VFS.FS.PUSED.MAX.CRIT:"{#FSNAME}"}%, total {{?last(//vfs.fs.dependent.size[{#FSNAME},total])/1024/1024/1024}.fmtnum(1)}GB)'
+                  name: 'LXC: FS [{#FSNAME}]: Space is critically low'
+                  event_name: 'LXC: FS [{#FSNAME}]: Space is critically low (used > {$VFS.FS.PUSED.MAX.CRIT:"{#FSNAME}"}%, total {{?last(//vfs.fs.dependent.size[{#FSNAME},total])/1024/1024/1024}.fmtnum(1)}GB)'
                   opdata: 'Space used: {{ITEM.LASTVALUE1}.fmtnum(1)}%'
                   priority: AVERAGE
                   description: |
@@ -1493,8 +1596,8 @@ zabbix_export:
                       value: capacity
                 - uuid: 272e498ad29e4d37963596bfa60171df
                   expression: 'min(/Linux CT by Zabbix agent/vfs.fs.dependent.size[{#FSNAME},pused],5m)>{$VFS.FS.PUSED.MAX.WARN:"{#FSNAME}"}'
-                  name: 'Linux: FS [{#FSNAME}]: Space is low'
-                  event_name: 'Linux: FS [{#FSNAME}]: Space is low (used > {$VFS.FS.PUSED.MAX.WARN:"{#FSNAME}"}%, total {{?last(//vfs.fs.dependent.size[{#FSNAME},total])/1024/1024/1024}.fmtnum(1)}GB)'
+                  name: 'LXC: FS [{#FSNAME}]: Space is low'
+                  event_name: 'LXC: FS [{#FSNAME}]: Space is low (used > {$VFS.FS.PUSED.MAX.WARN:"{#FSNAME}"}%, total {{?last(//vfs.fs.dependent.size[{#FSNAME},total])/1024/1024/1024}.fmtnum(1)}GB)'
                   opdata: 'Space used: {{ITEM.LASTVALUE1}.fmtnum(1)}%'
                   priority: WARNING
                   description: |
@@ -1503,7 +1606,7 @@ zabbix_export:
                     Event name represents the total volume space, which can differ from the maximum available space, depending on the filesystem type.
                   manual_close: 'YES'
                   dependencies:
-                    - name: 'Linux: FS [{#FSNAME}]: Space is critically low'
+                    - name: 'LXC: FS [{#FSNAME}]: Space is critically low'
                       expression: 'min(/Linux CT by Zabbix agent/vfs.fs.dependent.size[{#FSNAME},pused],5m)>{$VFS.FS.PUSED.MAX.CRIT:"{#FSNAME}"}'
                   tags:
                     - tag: scope
@@ -1578,7 +1681,7 @@ zabbix_export:
                   expression: 'last(/Linux CT by Zabbix agent/vfs.fs.dependent[{#FSNAME},readonly],#2)=0 and last(/Linux CT by Zabbix agent/vfs.fs.dependent[{#FSNAME},readonly])=1'
                   recovery_mode: RECOVERY_EXPRESSION
                   recovery_expression: 'last(/Linux CT by Zabbix agent/vfs.fs.dependent[{#FSNAME},readonly])=0'
-                  name: 'Linux: FS [{#FSNAME}]: Filesystem has become read-only'
+                  name: 'LXC: FS [{#FSNAME}]: Filesystem has become read-only'
                   priority: AVERAGE
                   description: 'The filesystem has become read-only, possibly due to an I/O error. Available only for Zabbix agents 6.4 and higher.'
                   manual_close: 'YES'
@@ -1929,7 +2032,7 @@ zabbix_export:
             regex: '^-?([0-9]+|(([0-9]+)\.([0-9]+)))$'
       dashboards:
         - uuid: da04e552bc804212bdcec48116cb0a37
-          name: 'Linux Dashboard'
+          name: 'LXC Dashboard'
           pages:
             - name: Overview
               widgets:
@@ -2810,8 +2913,8 @@ zabbix_export:
   triggers:
     - uuid: 40e009443efd4f9d97a818d798aa1640
       expression: 'min(/Linux CT by Zabbix agent/kernel.openfiles,5m)/last(/Linux CT by Zabbix agent/kernel.maxfiles)*100>80'
-      name: 'Linux: Getting closer to file descriptors limit'
-      event_name: 'Linux: Getting closer to file descriptors limit (over 80% used)'
+      name: 'LXC: Getting closer to file descriptors limit'
+      event_name: 'LXC: Getting closer to file descriptors limit (over 80% used)'
       opdata: '{ITEM.LASTVALUE1} open, {ITEM.LASTVALUE2} limit.'
       priority: WARNING
       tags:
@@ -2819,8 +2922,8 @@ zabbix_export:
           value: performance
     - uuid: baf25ef7a7364dd8892ee17b4d8dacac
       expression: 'last(/Linux CT by Zabbix agent/proc.num)/last(/Linux CT by Zabbix agent/kernel.maxproc)*100>80'
-      name: 'Linux: Getting closer to process limit'
-      event_name: 'Linux: Getting closer to process limit (over 80% used)'
+      name: 'LXC: Getting closer to process limit'
+      event_name: 'LXC: Getting closer to process limit (over 80% used)'
       opdata: '{ITEM.LASTVALUE1} active, {ITEM.LASTVALUE2} limit.'
       priority: WARNING
       tags:
@@ -2828,23 +2931,23 @@ zabbix_export:
           value: performance
     - uuid: f1deb4594e3d4c02b23fbd6c846ca1eb
       expression: 'max(/Linux CT by Zabbix agent/system.swap.size[,pfree],5m)<{$SWAP.PFREE.MIN.WARN} and last(/Linux CT by Zabbix agent/system.swap.size[,total])>0'
-      name: 'Linux: High swap space usage'
-      event_name: 'Linux: High swap space usage (less than {$SWAP.PFREE.MIN.WARN}% free)'
+      name: 'LXC: High swap space usage'
+      event_name: 'LXC: High swap space usage (less than {$SWAP.PFREE.MIN.WARN}% free)'
       opdata: 'Free: {ITEM.LASTVALUE1}, total: {ITEM.LASTVALUE2}'
       priority: WARNING
       description: 'If there is no swap configured, this trigger is ignored.'
       dependencies:
-        - name: 'Linux: High memory utilization'
+        - name: 'LXC: High memory utilization'
           expression: 'min(/Linux CT by Zabbix agent/vm.memory.util,5m)>{$MEMORY.UTIL.MAX}'
-        - name: 'Linux: Lack of available memory'
+        - name: 'LXC: Lack of available memory'
           expression: 'max(/Linux CT by Zabbix agent/vm.memory.size[available],5m)<{$MEMORY.AVAILABLE.MIN} and last(/Linux CT by Zabbix agent/vm.memory.size[total])>0'
       tags:
         - tag: scope
           value: capacity
     - uuid: 21c123c5f6a44d0d9aaabe768b2cbb20
       expression: 'max(/Linux CT by Zabbix agent/vm.memory.size[available],5m)<{$MEMORY.AVAILABLE.MIN} and last(/Linux CT by Zabbix agent/vm.memory.size[total])>0'
-      name: 'Linux: Lack of available memory'
-      event_name: 'Linux: Lack of available memory (<{$MEMORY.AVAILABLE.MIN} of {ITEM.VALUE2})'
+      name: 'LXC: Lack of available memory'
+      event_name: 'LXC: Lack of available memory (<{$MEMORY.AVAILABLE.MIN} of {ITEM.VALUE2})'
       opdata: 'Available: {ITEM.LASTVALUE1}, total: {ITEM.LASTVALUE2}'
       priority: AVERAGE
       description: 'The system is running out of memory.'
@@ -2858,8 +2961,8 @@ zabbix_export:
         min(/Linux CT by Zabbix agent/system.cpu.load[all,avg1],5m)/last(/Linux CT by Zabbix agent/system.cpu.num)>{$LOAD_AVG_PER_CPU.MAX.WARN}
         and last(/Linux CT by Zabbix agent/system.cpu.load[all,avg5])>0
         and last(/Linux CT by Zabbix agent/system.cpu.load[all,avg15])>0
-      name: 'Linux: Load average is too high'
-      event_name: 'Linux: Load average is too high (per CPU load over {$LOAD_AVG_PER_CPU.MAX.WARN} for 5m)'
+      name: 'LXC: Load average is too high'
+      event_name: 'LXC: Load average is too high (per CPU load over {$LOAD_AVG_PER_CPU.MAX.WARN} for 5m)'
       opdata: 'Load averages(1m 5m 15m): ({ITEM.LASTVALUE1} {ITEM.LASTVALUE3} {ITEM.LASTVALUE4}), # of CPUs: {ITEM.LASTVALUE2}'
       priority: AVERAGE
       description: 'The load average per CPU is too high. The system may be slow to respond.'
@@ -2870,7 +2973,7 @@ zabbix_export:
           value: performance
   graphs:
     - uuid: c8d5732867004a348aaaecab21bc599a
-      name: 'Linux: CPU jumps'
+      name: 'LXC: CPU jumps'
       graph_items:
         - color: 199C0D
           item:
@@ -2883,7 +2986,7 @@ zabbix_export:
             host: 'Linux CT by Zabbix agent'
             key: system.cpu.intr
     - uuid: eba6ac147d09485fbfb1cbb5a162fce0
-      name: 'Linux: CPU usage'
+      name: 'LXC: CPU usage'
       type: STACKED
       ymin_type_1: FIXED
       ymax_type_1: FIXED
@@ -2933,7 +3036,7 @@ zabbix_export:
             host: 'Linux CT by Zabbix agent'
             key: 'system.cpu.util[,guest_nice]'
     - uuid: ea7324bedb85479797bc5b7412d8df51
-      name: 'Linux: CPU utilization'
+      name: 'LXC: CPU utilization'
       ymin_type_1: FIXED
       ymax_type_1: FIXED
       graph_items:
@@ -2943,7 +3046,7 @@ zabbix_export:
             host: 'Linux CT by Zabbix agent'
             key: system.cpu.util
     - uuid: 7e168edf1c3442baa73950193a015bff
-      name: 'Linux: Memory usage'
+      name: 'LXC: Memory usage'
       ymin_type_1: FIXED
       graph_items:
         - drawtype: BOLD_LINE
@@ -2958,7 +3061,7 @@ zabbix_export:
             host: 'Linux CT by Zabbix agent'
             key: 'vm.memory.size[available]'
     - uuid: d6cdd58d03c34249a81dc85122c40cb5
-      name: 'Linux: Memory utilization'
+      name: 'LXC: Memory utilization'
       ymin_type_1: FIXED
       ymax_type_1: FIXED
       graph_items:
@@ -2968,7 +3071,7 @@ zabbix_export:
             host: 'Linux CT by Zabbix agent'
             key: vm.memory.util
     - uuid: 17e73778f1f14249a6ffdec73e472200
-      name: 'Linux: Processes'
+      name: 'LXC: Processes'
       graph_items:
         - color: 199C0D
           item:
@@ -2980,7 +3083,7 @@ zabbix_export:
             host: 'Linux CT by Zabbix agent'
             key: 'proc.num[,,run]'
     - uuid: 04086e511ecd43998dbdc47dbec33cb3
-      name: 'Linux: Swap usage'
+      name: 'LXC: Swap usage'
       graph_items:
         - color: 199C0D
           item:
@@ -2992,7 +3095,7 @@ zabbix_export:
             host: 'Linux CT by Zabbix agent'
             key: 'system.swap.size[,total]'
     - uuid: b983294b320d4d6c929343f0144417db
-      name: 'Linux: System load'
+      name: 'LXC: System load'
       ymin_type_1: FIXED
       graph_items:
         - color: 199C0D
