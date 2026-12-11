@@ -14,7 +14,8 @@ zabbix_export:
         - Memory and swap read from /proc/meminfo, uptime and boot time from /proc/uptime. lxcfs virtualizes these files, while the agent's native keys use sysinfo() and return the host's values.
         - Load average needs lxcfs with loadavg virtualization (-l) on the Proxmox VE host, otherwise it shows the host's load.
         - Block device discovery disabled: /sys/block shows the host's disks.
-        - Trigger 'Operating system description has changed' disabled.
+        - Operating system read from /etc/os-release (system.sw.os[name]); /proc/version shows the host's kernel.
+        - 'System description' (uname) removed: it only shows the host name and the host's kernel.
         - Trigger prefix 'LXC:' instead of 'Linux:'.
         
         Notes on filesystem (FS) discovery:
@@ -37,7 +38,8 @@ zabbix_export:
         - Memory and swap read from /proc/meminfo, uptime and boot time from /proc/uptime. lxcfs virtualizes these files, while the agent's native keys use sysinfo() and return the host's values.
         - Load average needs lxcfs with loadavg virtualization (-l) on the Proxmox VE host, otherwise it shows the host's load.
         - Block device discovery disabled: /sys/block shows the host's disks.
-        - Trigger 'Operating system description has changed' disabled.
+        - Operating system read from /etc/os-release (system.sw.os[name]); /proc/version shows the host's kernel.
+        - 'System description' (uname) removed: it only shows the host name and the host's kernel.
         - Trigger prefix 'LXC:' instead of 'Linux:'.
         
         #### Notes on filesystem (FS) discovery:
@@ -441,9 +443,10 @@ zabbix_export:
               value: os
         - uuid: a9b516bc08f2472d88e5cec4beed7527
           name: 'Operating system'
-          key: system.sw.os
+          key: 'system.sw.os[name]'
           delay: 1h
           value_type: CHAR
+          description: 'The operating system of the container (PRETTY_NAME from /etc/os-release). The default /proc/version shows the host''s kernel.'
           inventory_link: OS
           preprocessing:
             - type: DISCARD_UNCHANGED_HEARTBEAT
@@ -454,9 +457,8 @@ zabbix_export:
               value: os
           triggers:
             - uuid: e7c95220c2784666a67af15092bf5fde
-              expression: 'change(/Linux CT by Zabbix agent/system.sw.os) and length(last(/Linux CT by Zabbix agent/system.sw.os))>0'
+              expression: 'change(/Linux CT by Zabbix agent/system.sw.os[name]) and length(last(/Linux CT by Zabbix agent/system.sw.os[name]))>0'
               name: 'LXC: Operating system description has changed'
-              status: DISABLED
               priority: INFO
               description: 'The description of the operating system has changed. Possible reasons are that the system has been updated or replaced. Acknowledge to close the problem manually.'
               manual_close: 'YES'
@@ -553,19 +555,6 @@ zabbix_export:
               value: memory
             - tag: component
               value: storage
-        - uuid: 0b4bf7dfbb114b63a81a32fb31ce54e6
-          name: 'System description'
-          key: system.uname
-          delay: 15m
-          value_type: CHAR
-          description: 'The information as normally returned by `uname -a`.'
-          preprocessing:
-            - type: DISCARD_UNCHANGED_HEARTBEAT
-              parameters:
-                - 12h
-          tags:
-            - tag: component
-              value: system
         - uuid: 0fc2d9f4eb5241b3bbf3cc9b9596810a
           name: 'System uptime'
           type: DEPENDENT
@@ -632,7 +621,7 @@ zabbix_export:
               manual_close: 'YES'
               dependencies:
                 - name: 'LXC: Operating system description has changed'
-                  expression: 'change(/Linux CT by Zabbix agent/system.sw.os) and length(last(/Linux CT by Zabbix agent/system.sw.os))>0'
+                  expression: 'change(/Linux CT by Zabbix agent/system.sw.os[name]) and length(last(/Linux CT by Zabbix agent/system.sw.os[name]))>0'
                 - name: 'LXC: System name has changed'
                   expression: 'change(/Linux CT by Zabbix agent/system.hostname) and length(last(/Linux CT by Zabbix agent/system.hostname))>0'
               tags:
@@ -2053,7 +2042,7 @@ zabbix_export:
                       name: itemid.0
                       value:
                         host: 'Linux CT by Zabbix agent'
-                        key: system.uname
+                        key: 'system.sw.os[name]'
                     - type: INTEGER
                       name: show.0
                       value: '2'
