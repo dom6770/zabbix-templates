@@ -15,6 +15,7 @@ zabbix_export:
         - Removed items that show the host's values in a container: kernel limits (open files, processes), block devices, load average, CPU time per mode, local time (a container has no clock of its own).
         - Operating system read from /etc/os-release (system.sw.os[name]); /proc/version shows the host's kernel.
         - 'System description' (uname) and the dashboard removed.
+        - Host ZFS datasets bind-mounted into the container (mount option noacl) excluded from filesystem discovery: they are monitored on the PVE host.
         - Trigger prefix 'LXC:' instead of 'Linux:'.
         
         Notes on filesystem (FS) discovery:
@@ -38,6 +39,7 @@ zabbix_export:
         - Removed items that show the host's values in a container: kernel limits (open files, processes), block devices, load average, CPU time per mode, local time (a container has no clock of its own).
         - Operating system read from /etc/os-release (system.sw.os[name]); /proc/version shows the host's kernel.
         - 'System description' (uname) and the dashboard removed.
+        - Host ZFS datasets bind-mounted into the container (mount option noacl) excluded from filesystem discovery: they are monitored on the PVE host.
         - Trigger prefix 'LXC:' instead of 'Linux:'.
         
         #### Notes on filesystem (FS) discovery:
@@ -266,6 +268,9 @@ zabbix_export:
                 value: '{$VFS.FS.FSNAME.MATCHES}'
               - macro: '{#FSNAME}'
                 value: '{$VFS.FS.FSNAME.NOT_MATCHES}'
+                operator: NOT_MATCHES_REGEX
+              - macro: '{#FSOPTIONS}'
+                value: '{$VFS.FS.FSOPTIONS.NOT_MATCHES}'
                 operator: NOT_MATCHES_REGEX
               - macro: '{#FSTYPE}'
                 value: '{$VFS.FS.FSTYPE.MATCHES}'
@@ -533,6 +538,8 @@ zabbix_export:
           lld_macro_paths:
             - lld_macro: '{#FSNAME}'
               path: $.fsname
+            - lld_macro: '{#FSOPTIONS}'
+              path: $.options
             - lld_macro: '{#FSTYPE}'
               path: $.fstype
           preprocessing:
@@ -582,6 +589,15 @@ zabbix_export:
             section_name: Filters
             label: 'Filter filesystem by name (exclude)'
             description: 'Regex string to exclude discovered filesystem by name.'
+        - macro: '{$VFS.FS.FSOPTIONS.NOT_MATCHES}'
+          value: '(^|,)noacl(,|$)'
+          description: 'Used for filesystem discovery. Excludes host ZFS datasets bind-mounted into the container (ZFS default acltype=off shows as noacl); Proxmox VE creates container volumes with acltype=posixacl. Set to ^$ to discover all.'
+          config:
+            type: TEXT
+            priority: '22'
+            section_name: Filters
+            label: 'Filter filesystem by mount options (exclude)'
+            description: 'Regex string to exclude discovered filesystem by mount options.'
         - macro: '{$VFS.FS.FSTYPE.MATCHES}'
           value: ^(btrfs|ext2|ext3|ext4|reiser|xfs|ffs|ufs|jfs|jfs2|vxfs|hfs|apfs|refs|ntfs|fat32|zfs)$
           description: 'Used for filesystem discovery. Can be overridden on the host or linked template level.'
