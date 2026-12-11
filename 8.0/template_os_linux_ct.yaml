@@ -11,7 +11,7 @@ zabbix_export:
         LXC container template (Proxmox VE), based on the official 'Linux by Zabbix agent' template (8.0-3). It requires Zabbix agent 8.0 or newer.
         
         Changes compared to the official template:
-        - Memory and swap read from /proc/meminfo, uptime from /proc/uptime. lxcfs virtualizes these files, while the agent's native keys use sysinfo() and return the host's values.
+        - Memory and swap read from /proc/meminfo, uptime and boot time from /proc/uptime. lxcfs virtualizes these files, while the agent's native keys use sysinfo() and return the host's values.
         - Load average needs lxcfs with loadavg virtualization (-l) on the Proxmox VE host, otherwise it shows the host's load.
         - Block device discovery disabled: /sys/block shows the host's disks.
         - Trigger 'Operating system description has changed' disabled.
@@ -34,7 +34,7 @@ zabbix_export:
         LXC container template (Proxmox VE), based on the official 'Linux by Zabbix agent' template (8.0-3). It requires Zabbix agent 8.0 or newer.
         
         Changes compared to the official template:
-        - Memory and swap read from /proc/meminfo, uptime from /proc/uptime. lxcfs virtualizes these files, while the agent's native keys use sysinfo() and return the host's values.
+        - Memory and swap read from /proc/meminfo, uptime and boot time from /proc/uptime. lxcfs virtualizes these files, while the agent's native keys use sysinfo() and return the host's values.
         - Load average needs lxcfs with loadavg virtualization (-l) on the Proxmox VE host, otherwise it shows the host's load.
         - Block device discovery disabled: /sys/block shows the host's disks.
         - Trigger 'Operating system description has changed' disabled.
@@ -181,13 +181,21 @@ zabbix_export:
               value: system
         - uuid: 2b2634c72c8449dea9453063dfb78eae
           name: 'System boot time'
+          type: DEPENDENT
           key: system.boottime
-          delay: 15m
           units: unixtime
+          description: 'The container boot time, calculated as current time minus /proc/uptime (virtualized by lxcfs). /proc/stat shows the host''s boot time.'
           preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  // rounded to the minute: preprocessing time and agent clock differ by a few seconds
+                  return Math.round((Date.now() / 1000 - parseFloat(value)) / 60) * 60;
             - type: DISCARD_UNCHANGED_HEARTBEAT
               parameters:
                 - 1h
+          master_item:
+            key: 'vfs.file.contents[/proc/uptime]'
           tags:
             - tag: component
               value: system
