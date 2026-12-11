@@ -414,6 +414,32 @@ zabbix_export:
                   value: '{#LXC.NAME}'
                 - tag: node
                   value: '{#NODE.NAME}'
+            - uuid: 3973acae27db40828cce6e77a9b91ea1
+              name: 'LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})]: Swap total'
+              type: DEPENDENT
+              key: 'proxmox.lxc.maxswap[{#LXC.ID}]'
+              delay: '0'
+              value_type: FLOAT
+              units: B
+              description: 'The total swap expressed in bytes.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.data.maxswap
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 10m
+              master_item:
+                key: 'proxmox.lxc.get.data[{#LXC.ID}]'
+              tags:
+                - tag: component
+                  value: memory
+                - tag: lxc
+                  value: '{#LXC.ID}'
+                - tag: name
+                  value: '{#LXC.NAME}'
+                - tag: node
+                  value: '{#NODE.NAME}'
             - uuid: a60eaec875d347bd9247a174ba84f21e
               name: 'LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})]: Memory usage'
               type: DEPENDENT
@@ -498,6 +524,32 @@ zabbix_export:
               tags:
                 - tag: component
                   value: network
+                - tag: lxc
+                  value: '{#LXC.ID}'
+                - tag: name
+                  value: '{#LXC.NAME}'
+                - tag: node
+                  value: '{#NODE.NAME}'
+            - uuid: f90ad11e0b94405eaaa55f146523d92d
+              name: 'LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})]: Swap usage'
+              type: DEPENDENT
+              key: 'proxmox.lxc.swap[{#LXC.ID}]'
+              delay: '0'
+              value_type: FLOAT
+              units: B
+              description: 'Used swap in bytes.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - $.data.swap
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 10m
+              master_item:
+                key: 'proxmox.lxc.get.data[{#LXC.ID}]'
+              tags:
+                - tag: component
+                  value: memory
                 - tag: lxc
                   value: '{#LXC.ID}'
                 - tag: name
@@ -595,6 +647,16 @@ zabbix_export:
               tags:
                 - tag: scope
                   value: performance
+            - uuid: 8980445fc41846809001388398c2acf2
+              expression: 'min(/Proxmox VE by HTTP/proxmox.lxc.swap[{#LXC.ID}],5m) / last(/Proxmox VE by HTTP/proxmox.lxc.maxswap[{#LXC.ID}]) * 100 >{$PVE.LXC.SWAP.PUSE.MAX.WARN:"{#LXC.ID}"} and last(/Proxmox VE by HTTP/proxmox.lxc.maxswap[{#LXC.ID}])>0'
+              name: 'Proxmox VE: LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})] high swap usage'
+              event_name: 'Proxmox VE: LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})] high swap usage (over {$PVE.LXC.SWAP.PUSE.MAX.WARN:"{#LXC.ID}"}% use)'
+              opdata: 'Current use: {ITEM.LASTVALUE1} of {ITEM.LASTVALUE2}'
+              priority: WARNING
+              description: 'Swap usage. The container is short of memory and swaps; check together with memory usage.'
+              tags:
+                - tag: scope
+                  value: performance
           graph_prototypes:
             - uuid: faad4c399e6047ea9fd95ffea40ce511
               name: 'Proxmox: LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})]: CPU usage'
@@ -660,6 +722,20 @@ zabbix_export:
                   item:
                     host: 'Proxmox VE by HTTP'
                     key: 'proxmox.lxc.netout[{#LXC.ID}]'
+            - uuid: 0dab261b2f24425987ee8d81c546d343
+              name: 'Proxmox: LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})]: Swap usage'
+              graph_items:
+                - drawtype: GRADIENT_LINE
+                  color: 199C0D
+                  item:
+                    host: 'Proxmox VE by HTTP'
+                    key: 'proxmox.lxc.swap[{#LXC.ID}]'
+                - sortorder: '1'
+                  drawtype: GRADIENT_LINE
+                  color: F63100
+                  item:
+                    host: 'Proxmox VE by HTTP'
+                    key: 'proxmox.lxc.maxswap[{#LXC.ID}]'
           master_item:
             key: proxmox.cluster.resources
           lld_macro_paths:
@@ -1420,6 +1496,9 @@ zabbix_export:
         - macro: '{$PVE.LXC.MEMORY.PUSE.MAX.WARN}'
           value: '90'
           description: 'Maximum used memory in percentage.'
+        - macro: '{$PVE.LXC.SWAP.PUSE.MAX.WARN}'
+          value: '50'
+          description: 'Maximum used swap in percentage.'
         - macro: '{$PVE.STORAGE.PUSE.MAX.WARN}'
           value: '90'
           description: 'Maximum used storage space in percentage.'
