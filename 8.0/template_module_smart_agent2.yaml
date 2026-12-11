@@ -106,6 +106,8 @@ zabbix_export:
                 - tag: component
                   value: attribute
                 - tag: component
+                  value: smart
+                - tag: component
                   value: storage
                 - tag: diskname
                   value: '{#NAME}'
@@ -129,6 +131,8 @@ zabbix_export:
               tags:
                 - tag: component
                   value: attribute
+                - tag: component
+                  value: smart
                 - tag: component
                   value: storage
                 - tag: diskname
@@ -154,6 +158,8 @@ zabbix_export:
                 - tag: component
                   value: attribute
                 - tag: component
+                  value: smart
+                - tag: component
                   value: storage
                 - tag: diskname
                   value: '{#NAME}'
@@ -177,6 +183,8 @@ zabbix_export:
               tags:
                 - tag: component
                   value: attribute
+                - tag: component
+                  value: smart
                 - tag: component
                   value: storage
                 - tag: diskname
@@ -202,6 +210,8 @@ zabbix_export:
                 - tag: component
                   value: attribute
                 - tag: component
+                  value: smart
+                - tag: component
                   value: storage
                 - tag: diskname
                   value: '{#NAME}'
@@ -225,6 +235,8 @@ zabbix_export:
               tags:
                 - tag: component
                   value: attribute
+                - tag: component
+                  value: smart
                 - tag: component
                   value: storage
                 - tag: diskname
@@ -250,6 +262,8 @@ zabbix_export:
                 - tag: component
                   value: attribute
                 - tag: component
+                  value: smart
+                - tag: component
                   value: storage
                 - tag: diskname
                   value: '{#NAME}'
@@ -273,6 +287,8 @@ zabbix_export:
               tags:
                 - tag: component
                   value: attribute
+                - tag: component
+                  value: smart
                 - tag: component
                   value: storage
                 - tag: diskname
@@ -298,6 +314,8 @@ zabbix_export:
                 - tag: component
                   value: attribute
                 - tag: component
+                  value: smart
+                - tag: component
                   value: storage
                 - tag: diskname
                   value: '{#NAME}'
@@ -318,6 +336,8 @@ zabbix_export:
               master_item:
                 key: 'smart.disk.get[{#PATH},"{#RAIDTYPE}"]'
               tags:
+                - tag: component
+                  value: smart
                 - tag: component
                   value: storage
                 - tag: diskname
@@ -340,6 +360,8 @@ zabbix_export:
               master_item:
                 key: 'smart.disk.get[{#PATH},"{#RAIDTYPE}"]'
               tags:
+                - tag: component
+                  value: smart
                 - tag: component
                   value: storage
                 - tag: diskname
@@ -370,6 +392,8 @@ zabbix_export:
               master_item:
                 key: 'smart.disk.get[{#PATH},"{#RAIDTYPE}"]'
               tags:
+                - tag: component
+                  value: smart
                 - tag: component
                   value: storage
                 - tag: diskname
@@ -496,6 +520,8 @@ zabbix_export:
                 - tag: component
                   value: raw
                 - tag: component
+                  value: smart
+                - tag: component
                   value: storage
             - uuid: 365f9642f2764116923bb3e014eefa22
               name: '[{#NAME}]: Power on hours'
@@ -519,6 +545,8 @@ zabbix_export:
               master_item:
                 key: 'smart.disk.get[{#PATH},"{#RAIDTYPE}"]'
               tags:
+                - tag: component
+                  value: smart
                 - tag: component
                   value: storage
                 - tag: diskname
@@ -544,6 +572,8 @@ zabbix_export:
                 key: 'smart.disk.get[{#PATH},"{#RAIDTYPE}"]'
               tags:
                 - tag: component
+                  value: smart
+                - tag: component
                   value: storage
                 - tag: diskname
                   value: '{#NAME}'
@@ -566,6 +596,8 @@ zabbix_export:
               tags:
                 - tag: component
                   value: inventory
+                - tag: component
+                  value: smart
                 - tag: diskname
                   value: '{#NAME}'
                 - tag: disktype
@@ -593,6 +625,8 @@ zabbix_export:
               master_item:
                 key: 'smart.disk.get[{#PATH},"{#RAIDTYPE}"]'
               tags:
+                - tag: component
+                  value: smart
                 - tag: component
                   value: storage
                 - tag: diskname
@@ -624,6 +658,8 @@ zabbix_export:
               tags:
                 - tag: component
                   value: inventory
+                - tag: component
+                  value: smart
                 - tag: diskname
                   value: '{#NAME}'
                 - tag: disktype
@@ -655,6 +691,8 @@ zabbix_export:
               master_item:
                 key: 'smart.disk.get[{#PATH},"{#RAIDTYPE}"]'
               tags:
+                - tag: component
+                  value: smart
                 - tag: component
                   value: temperature
                 - tag: diskname
@@ -710,6 +748,8 @@ zabbix_export:
               tags:
                 - tag: component
                   value: health
+                - tag: component
+                  value: smart
                 - tag: diskname
                   value: '{#NAME}'
                 - tag: disktype
@@ -743,6 +783,8 @@ zabbix_export:
               tags:
                 - tag: component
                   value: health
+                - tag: component
+                  value: smart
                 - tag: diskname
                   value: '{#NAME}'
                 - tag: disktype
