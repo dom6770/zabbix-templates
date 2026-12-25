@@ -542,9 +542,6 @@ zabbix_export:
                 - type: JSONPATH
                   parameters:
                     - $.data.swap
-                - type: DISCARD_UNCHANGED_HEARTBEAT
-                  parameters:
-                    - 10m
               master_item:
                 key: 'proxmox.lxc.get.data[{#LXC.ID}]'
               tags:
@@ -651,7 +648,7 @@ zabbix_export:
                 - tag: scope
                   value: performance
             - uuid: 8980445fc41846809001388398c2acf2
-              expression: 'min(/Proxmox VE by HTTP/proxmox.lxc.swap[{#LXC.ID}],5m) / last(/Proxmox VE by HTTP/proxmox.lxc.maxswap[{#LXC.ID}]) * 100 >{$PVE.LXC.SWAP.PUSE.MAX.WARN:"{#LXC.ID}"} and last(/Proxmox VE by HTTP/proxmox.lxc.maxswap[{#LXC.ID}])>0'
+              expression: 'min(/Proxmox VE by HTTP/proxmox.lxc.swap[{#LXC.ID}],5m) * 100 > {$PVE.LXC.SWAP.PUSE.MAX.WARN:"{#LXC.ID}"} * last(/Proxmox VE by HTTP/proxmox.lxc.maxswap[{#LXC.ID}]) and last(/Proxmox VE by HTTP/proxmox.lxc.maxswap[{#LXC.ID}])>0'
               name: 'Proxmox VE: LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})] high swap usage'
               event_name: 'Proxmox VE: LXC [{#NODE.NAME}/{#LXC.NAME} ({#LXC.ID})] high swap usage (over {$PVE.LXC.SWAP.PUSE.MAX.WARN:"{#LXC.ID}"}% use)'
               opdata: 'Current use: {ITEM.LASTVALUE1} of {ITEM.LASTVALUE2}'
